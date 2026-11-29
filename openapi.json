@@ -248,6 +248,20 @@
                             },
                             "transcript": {
                               "$ref": "#/components/schemas/TranscriptOutput"
+                            },
+                            "transcript_error": {
+                              "type": "object",
+                              "description": "Present only when `transcript` is empty: the video has no sound, or nothing is said in it.",
+                              "properties": {
+                                "error": {
+                                  "type": "string",
+                                  "example": "transcript_not_available"
+                                },
+                                "message": {
+                                  "type": "string",
+                                  "example": "No speech was found in this video."
+                                }
+                              }
                             }
                           }
                         },
@@ -6668,6 +6682,20 @@
           "transcript": {
             "$ref": "#/components/schemas/TranscriptOutput",
             "description": "Video transcript (present when status is success)"
+          },
+          "transcript_error": {
+            "type": "object",
+            "description": "Present only when `transcript` is empty: the video has no sound, or nothing is said in it.",
+            "properties": {
+              "error": {
+                "type": "string",
+                "example": "transcript_not_available"
+              },
+              "message": {
+                "type": "string",
+                "example": "No speech was found in this video."
+              }
+            }
           },
           "error": {
             "type": "string",
