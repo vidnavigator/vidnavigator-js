@@ -1456,6 +1456,27 @@ async function runOperationTests() {
   assert(legacyTweet.final_statement === 'Legacy', 'getTweetStatement is async-backed');
   assert(api.calls.filter((c) => c.url === '/tweet/statement/async').pop().data.webhook_url === 'https://example.com/hook', 'getTweetStatement passes webhook_url through');
 
+  // ── extraction from the picture alone, and why a transcript is empty ──
+  {
+    api.plan([{ task_status: 'completed', result: { topic: 'x' } }]);
+    await client.extractVideoData({
+      video_url: 'https://x.com/v', what_to_extract: 'the topic', include_scenes: true, include_transcript: false,
+    }, FAST);
+    const pictureOnly = api.calls.filter((c) => c.url === '/extract/async').pop();
+    assert(pictureOnly.data.include_transcript === false && pictureOnly.data.include_scenes === true, 'extractVideoData sends include_transcript: false');
+
+    const why = { error: 'transcript_not_available', message: 'No speech was found in this video.' };
+    api.plan([{ task_status: 'completed', result: { video_info: { title: 'T' }, transcript: [], transcript_error: why } }]);
+    const silent = await client.transcribe('https://x.com/v', FAST);
+    assert(Array.isArray(silent.transcript) && silent.transcript.length === 0 && silent.transcript_error.error === 'transcript_not_available', 'transcribe: transcript_error when the transcript is empty');
+    api.plan([{ task_status: 'completed', result: { video_info: { title: 'T' }, transcript: [{ text: 'Hi', start: 0, end: 1 }] } }]);
+    const spoken = await client.transcribe('https://x.com/v', FAST);
+    assert(!('transcript_error' in spoken), 'transcribe: no transcript_error when there are words');
+    const item = sdk.CarouselVideoResult.fromJSON({ index: 1, status: 'success', transcript: [], transcript_error: why });
+    assert(item.transcript_error.message === why.message, 'CarouselVideoResult.transcript_error');
+    assert(sdk.CarouselVideoResult.fromJSON({ index: 1, transcript: [] }).transcript_error === undefined, 'CarouselVideoResult without transcript_error');
+  }
+
   // ── tweetStatement with include_scenes: sent only when true ──
   {
     const tweetSubmits = () => api.calls.filter((c) => c.url === '/tweet/statement/async');
@@ -1804,6 +1825,13 @@ async function runScenesTests() {
   const audio = await client.getFile(fx.AUDIO_FILE_ID);
   assert(audio.file_info.scenes_status === 'failed' && audio.file_info.scenes_error.error === 'frames_not_available', 'getFile: scenes_status failed with scenes_error');
   assert(!('scenes' in audio) && audio.transcript[0] instanceof sdk.TranscriptSegment, 'getFile: no scenes unless completed, transcript parsed');
+
+  http.on('GET /file/silent', [200, { status: 'success', data: {
+    file_info: { id: 'silent', status: 'completed', has_transcript: false }, transcript: [],
+    transcript_error: { error: 'transcript_not_available', message: 'No speech was found in this file.' } } }]);
+  const silentFile = await client.getFile('silent');
+  assert(silentFile.transcript.length === 0 && silentFile.transcript_error.error === 'transcript_not_available', 'getFile: transcript_error when nothing is said');
+  assert(!('transcript_error' in audio), 'getFile: no transcript_error when there are words');
 
   http.on(`GET /file/${fx.FILE_ID}`, [200, fx.getFileWithScenes]);
   const file = await client.getFile(fx.FILE_ID, { transcript_text: false });
