@@ -798,6 +798,8 @@ const { data, frames_analyzed } = await vn.extractVideoData({
 console.log(data, frames_analyzed); // quantities that are only written on screen are found too
 ```
 
+Add `include_transcript: false` when only what is shown matters: the fields are then extracted from the scenes alone, and what is said is neither fetched nor transcribed. A picture that cannot be read then throws the error `vn.watch()` throws.
+
 When the picture cannot be read, the fields are extracted from the transcript alone and the result has a `scenes_error`; a video without a transcript is extracted from its scenes, with a `transcript_error`. The same option works on an uploaded file, `vn.extractFileData({ file_id, schema, include_scenes: true })`, once the file has its scenes (see [Scenes of an uploaded file](#8b-scenes-of-an-uploaded-file)). With `include_usage: true`, the scenes are the `watch_hour` charge of the `usage` block. What the scenes are billed, on a video and on an uploaded file: see the [documentation](https://docs.vidnavigator.com/api-reference/usage-costs).
 
 **Schema format:** a standard JSON Schema whose root is an object, `{ type: 'object', properties: { ... } }`. Property types: `string`, `number`, `integer`, `boolean`, `array` (with `items`, the schema of one element) and `object` (with its own `properties`); `enum` restricts a property to a list of values. Give each property a `description`: it tells what to put in it. At most 10 fields per level and 3 levels of nesting. A Zod schema converted with `zod-to-json-schema` works as it is. `required` and `additionalProperties` change nothing: a field the video does not give comes back as `null`. An invalid schema is rejected with a `BadRequestError` before anything runs.
@@ -1042,11 +1044,11 @@ Completed profile tasks include `videos`; completed search tasks include `result
 
 | Method | Description |
 |--------|-------------|
-| `extractVideo(input, options?)` | Structured data from an online video of any length, with `POST /v1/extract/async` then `GET /v1/extract/{task_id}`. Input: `video_url`, `schema` or `schemaFilePath`, `what_to_extract`, `transcribe`, `include_scenes`, `webhook_url`. Returns `{ data, video_info, frames_analyzed?, schema?, evidence?, usage? }` |
+| `extractVideo(input, options?)` | Structured data from an online video of any length, with `POST /v1/extract/async` then `GET /v1/extract/{task_id}`. Input: `video_url`, `schema` or `schemaFilePath`, `what_to_extract`, `transcribe`, `include_scenes`, `include_transcript`, `webhook_url`. Returns `{ data, video_info, frames_analyzed?, schema?, evidence?, usage? }` |
 | `extractVideoData(payload, options?)` | Same as `extractVideo()`, with the original payload shape (`include_usage` in the payload) |
 | `extractFileData(payload)` | Extract structured data from an uploaded file transcript, and from its scenes with `include_scenes`. Returns `{ data, file_info, frames_analyzed?, schema?, evidence?, usage? }`. A file that has no scenes throws `ScenesNotAvailableError` with `include_scenes` |
 
-**Options:** `schema` (a standard JSON Schema; optional when `what_to_extract` is given), `schemaFilePath` (JSON/YAML schema file via multipart form-data), `what_to_extract` (what to extract, in plain words: guides the extraction, or alone, writes the schema), `include_scenes` (also extract from what the video or the file shows; the result then has `frames_analyzed`, plus `scenes_error` or `transcript_error` when one of the two could not be had), `include_usage` (attach a per-call `UsageBlock`; read LLM tokens via `usage.analysis_tokens`)
+**Options:** `schema` (a standard JSON Schema; optional when `what_to_extract` is given), `schemaFilePath` (JSON/YAML schema file via multipart form-data), `what_to_extract` (what to extract, in plain words: guides the extraction, or alone, writes the schema), `include_scenes` (also extract from what the video or the file shows; the result then has `frames_analyzed`, plus `scenes_error` or `transcript_error` when one of the two could not be had), `include_transcript` (`false`, with `include_scenes: true`: from what is shown alone), `include_usage` (attach a per-call `UsageBlock`; read LLM tokens via `usage.analysis_tokens`)
 
 **Schema property types:** `string`, `number`, `integer`, `boolean`, `array`, `object`, and `enum` to restrict a property to a list of values
 
@@ -1156,6 +1158,11 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `TikTokLiveRoom` | A LIVE room: author, `stats.viewers`, `hashtags`, `category`, `game_tags`, `started_at` as a `Date`, and `stream_urls` (FLV / HLS by quality, audio only) |
 | `TikTokLiveRoomDetail` | A `TikTokLiveRoom` from `getTikTokLiveRoom`: `status` / `isLive`, `ended_at`, `stats.new_followers`, `author.bio`, `share_url`, `chat_enabled`, `subscribers_only`, `products` |
 | `TweetStatement` | Structured X/Twitter claim analysis, topics, entities, tone, intent, and source text; with `include_scenes`, `frames_analyzed` and `scenes_error` |
+
+## What's new in 3.4.0
+
+- **Extraction from the picture alone:** `include_transcript: false` with `include_scenes: true`, on `vn.extractVideo()`, `extractVideoData()` and `extractFileData()`. What is said is neither fetched nor transcribed.
+- **Why a transcript is empty:** a video or a file without speech is a success, with an empty `transcript`. `transcript_error` says why on `vn.transcribe()`, on each video of a carousel and on `getFile()`.
 
 ## What's new in 3.3.0
 

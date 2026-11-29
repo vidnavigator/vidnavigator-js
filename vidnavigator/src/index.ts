@@ -71,7 +71,7 @@ export { Job } from './jobs';
 export type { TaskStatus, PollableTask, PollOptions, JobOperation, SubmitOptions, RunOptions, JobInfo } from './jobs';
 
 /** SDK version (keep in sync with package.json) */
-export const SDK_VERSION = '3.3.0';
+export const SDK_VERSION = '3.4.0';
 
 /**
  * A LIVE room usually answers in 1-5 s, up to ~30 s when the API has to open a TikTok page, and two
@@ -160,6 +160,11 @@ export type ExtractVideoInput =
        * transcript and the scenes together, and the result has `frames_analyzed`.
        */
       include_scenes?: boolean;
+      /**
+       * Default true. `false`, with `include_scenes: true`, extracts from what is shown alone: what is
+       * said is neither fetched nor transcribed.
+       */
+      include_transcript?: boolean;
     } & WebhookOption)
   | ({
       video_url: string;
@@ -168,6 +173,7 @@ export type ExtractVideoInput =
       what_to_extract?: string;
       transcribe?: boolean;
       include_scenes?: boolean;
+      include_transcript?: boolean;
     } & WebhookOption);
 
 /** Input for {@link VidNavigatorClient.tweetStatement}. A plain string is treated as `tweet_id`. */
@@ -190,6 +196,8 @@ export type TranscriptResult = {
 export type TranscribeVideoSingleResult = {
   video_info: VideoInfo;
   transcript: TranscriptOutput;
+  /** Present when `transcript` is empty: the video has no sound, or nothing is said in it. */
+  transcript_error?: WatchTranscriptError;
   usage?: UsageBlock;
 };
 
@@ -273,8 +281,10 @@ export type AnalyzeFileScenesResult = WatchFileResult;
 /** Answer of {@link VidNavigatorClient.getFile}. */
 export type GetFileResult = {
   file_info: FileInfo;
-  /** Present once the file has a transcript. */
+  /** Present once the file is `completed`; empty when it has no sound, or nothing is said in it. */
   transcript?: TranscriptOutput;
+  /** Present when the file is `completed` and `transcript` is empty: why. */
+  transcript_error?: WatchTranscriptError;
   /** What the file shows, in chronological order. Present once `file_info.scenes_status` is `completed`. */
   scenes?: VideoScene[];
 };
@@ -355,6 +365,11 @@ export type ExtractVideoDataPayload = {
    * transcript and the scenes together, and the result has `frames_analyzed`.
    */
   include_scenes?: boolean;
+  /**
+   * Default true. `false`, with `include_scenes: true`, extracts from what is shown alone: what is
+   * said is neither fetched nor transcribed.
+   */
+  include_transcript?: boolean;
   include_usage?: boolean;
 } & WebhookOption;
 
@@ -365,6 +380,7 @@ export type ExtractVideoDataMultipartPayload = {
   what_to_extract?: string;
   transcribe?: boolean;
   include_scenes?: boolean;
+  include_transcript?: boolean;
   include_usage?: boolean;
 } & WebhookOption;
 
@@ -383,6 +399,8 @@ export type ExtractFileDataPayload = {
    * `ScenesNotAvailableError`.
    */
   include_scenes?: boolean;
+  /** Default true. `false`, with `include_scenes: true`, extracts from the scenes of the file alone. */
+  include_transcript?: boolean;
   include_usage?: boolean;
 };
 
@@ -392,13 +410,14 @@ export type ExtractFileDataMultipartPayload = {
   schemaFilePath: string;
   what_to_extract?: string;
   include_scenes?: boolean;
+  include_transcript?: boolean;
   include_usage?: boolean;
 };
 //endregion
 
 function parseTranscribeData(
   inner:
-    | { video_info: VideoInfoJSON; transcript: TranscriptSegmentJSON[] | string }
+    | { video_info: VideoInfoJSON; transcript: TranscriptSegmentJSON[] | string; transcript_error?: WatchTranscriptError }
     | { carousel_info: CarouselInfoJSON; videos: CarouselVideoResultJSON[] },
   usage?: UsageBlock
 ): TranscribeVideoResult {
@@ -409,10 +428,15 @@ function parseTranscribeData(
       usage,
     };
   }
-  const single = inner as { video_info: VideoInfoJSON; transcript: TranscriptSegmentJSON[] | string };
+  const single = inner as {
+    video_info: VideoInfoJSON;
+    transcript: TranscriptSegmentJSON[] | string;
+    transcript_error?: WatchTranscriptError;
+  };
   return {
     video_info: VideoInfo.fromJSON(single.video_info),
     transcript: transcriptFromJSON(single.transcript)!,
+    ...(single.transcript_error ? { transcript_error: single.transcript_error } : {}),
     usage,
   };
 }
@@ -758,6 +782,7 @@ export class VidNavigatorClient {
       appendOptionalFormField(form, 'what_to_extract', input.what_to_extract);
       appendOptionalFormField(form, 'transcribe', input.transcribe);
       appendOptionalFormField(form, 'include_scenes', input.include_scenes);
+      appendOptionalFormField(form, 'include_transcript', input.include_transcript);
       appendOptionalFormField(form, 'webhook_url', input.webhook_url);
       return this.submitAsyncJob('/extract/async', form, form.getHeaders());
     }
@@ -1022,6 +1047,7 @@ export class VidNavigatorClient {
       ApiSuccessResponse<{
         file_info: FileInfoJSON;
         transcript?: TranscriptSegmentJSON[] | string;
+        transcript_error?: WatchTranscriptError;
         scenes?: VideoSceneJSON[];
       }>
     >('GET', `/file/${file_id}`, undefined, query);
@@ -1029,6 +1055,7 @@ export class VidNavigatorClient {
     return {
       file_info: FileInfo.fromJSON(response.data.file_info),
       transcript: transcriptFromJSON(response.data.transcript),
+      ...(response.data.transcript_error ? { transcript_error: response.data.transcript_error } : {}),
       ...parseScenes(response.data.scenes),
     };
   }
@@ -1222,7 +1249,8 @@ export class VidNavigatorClient {
    * {@link VidNavigatorClient.extractVideo}: submits to `POST /extract/async` and polls, so
    * media of any length works. The result carries the extracted `data` and the video's `video_info`.
    * With `include_scenes: true` the fields are extracted from the transcript and from what the video
-   * shows, and the result also has `frames_analyzed`.
+   * shows, and the result also has `frames_analyzed`. Add `include_transcript: false` to extract from
+   * what it shows alone.
    */
   async extractVideoData(
     payload: ExtractVideoDataPayload | ExtractVideoDataMultipartPayload,
@@ -1259,6 +1287,7 @@ export class VidNavigatorClient {
       form.append('schema', fs.createReadStream(payload.schemaFilePath));
       appendOptionalFormField(form, 'what_to_extract', payload.what_to_extract);
       appendOptionalFormField(form, 'include_scenes', payload.include_scenes);
+      appendOptionalFormField(form, 'include_transcript', payload.include_transcript);
       appendOptionalFormField(form, 'include_usage', payload.include_usage);
       body = await this.request<ExtractFileBody>('POST', '/extract/file', form, undefined, form.getHeaders());
     } else {
