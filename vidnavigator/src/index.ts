@@ -1043,7 +1043,7 @@ export class VidNavigatorClient {
   /**
    * Start transcribing what is said in a TikTok LIVE room, as it is said
    * (`POST /tiktok/live/transcribe`). Name the room by `room_id`, `username` or `url`, exactly one;
-   * it must be on air. Available on Enterprise plans.
+   * it must be on air.
    *
    * The call answers at once with a session. From then on the room is transcribed until the LIVE
    * ends, you stop the session ({@link VidNavigatorClient.stopTikTokLiveTranscription}) or
@@ -1055,8 +1055,8 @@ export class VidNavigatorClient {
    * session is returned and no second one is started.
    *
    * Throws `LiveEndedError` when the LIVE is not on air, `NotFoundError` (`live_not_found`) when
-   * there is no such room, `AccessDeniedError` when the plan does not include LIVE transcription,
-   * `TooManyActiveSessionsError` when your organization's own limit of rooms at once is reached,
+   * there is no such room, `AccessDeniedError` when LIVE transcription is not enabled for your
+   * organization, `TooManyActiveSessionsError` when your plan's number of rooms at once is reached,
    * and `SystemOverloadError` when the service cannot take one more room right now (nothing was
    * started: retry after `retry_after_seconds`).
    */
