@@ -1,8 +1,12 @@
 import crypto from 'crypto';
-import { AsyncJobError } from './models';
+import { AsyncJobError, TikTokLiveTranscriptionWebhookEvent } from './models';
 import { VidNavigatorError, WebhookSignatureError } from './errors';
 
-/** Event types delivered to a `webhook_url` when an async job reaches a terminal state. */
+/**
+ * Event types delivered to a `webhook_url` when an async job reaches a terminal state. A LIVE
+ * transcription session has its own two, `tiktok_live_transcribe.segments` and
+ * `tiktok_live_transcribe.ended`: see {@link TikTokLiveTranscriptionWebhookEvent}.
+ */
 export type WebhookEventType =
   | 'transcribe.completed'
   | 'transcribe.failed'
@@ -27,7 +31,7 @@ export interface TikTokWebhookResult {
   download_url_available?: boolean;
 }
 
-/** The JSON body POSTed to your `webhook_url`. */
+/** The JSON body POSTed to your `webhook_url` when an async job finishes. */
 export interface WebhookEvent {
   /** Event id, e.g. `evt_9f2c...`. */
   id: string;
@@ -64,7 +68,7 @@ export const WEBHOOK_HEADERS = {
   event: 'x-vidnavigator-event',
   /** Delivery id, stable across retries — dedupe on this. */
   delivery: 'x-vidnavigator-delivery',
-  /** The job's `task_id`. */
+  /** The job's `task_id`; the session id on a LIVE transcription event. */
   taskId: 'x-vidnavigator-task-id',
   /** `t=<unix_ts>,v1=<hmac_sha256 hex>` */
   signature: 'x-vidnavigator-signature',
@@ -146,20 +150,28 @@ export function verifyWebhookSignature(
   }
 }
 
+/** Every event a `webhook_url` can receive: the end of an async job, or a LIVE transcription event. */
+export type AnyWebhookEvent = WebhookEvent | TikTokLiveTranscriptionWebhookEvent;
+
 /**
  * Verify a webhook delivery and parse its body into a {@link WebhookEvent}.
  * Throws {@link WebhookSignatureError} when the signature is invalid or stale.
+ *
+ * The `webhook_url` of a LIVE transcription session receives other events: name their type,
+ * `constructWebhookEvent<TikTokLiveTranscriptionWebhookEvent>(...)`, or
+ * `constructWebhookEvent<AnyWebhookEvent>(...)` for a URL that receives both kinds, and tell them
+ * apart with `event.type`.
  */
-export function constructWebhookEvent(
+export function constructWebhookEvent<T extends AnyWebhookEvent = WebhookEvent>(
   payload: string | Buffer,
   signatureHeader: string | string[] | undefined,
   secret: string,
   options?: VerifyWebhookOptions
-): WebhookEvent {
+): T {
   assertValidSignature(payload, signatureHeader, secret, options);
   const body = typeof payload === 'string' ? payload : payload.toString('utf8');
   try {
-    return JSON.parse(body) as WebhookEvent;
+    return JSON.parse(body) as T;
   } catch {
     throw new VidNavigatorError('Webhook payload is not valid JSON.');
   }

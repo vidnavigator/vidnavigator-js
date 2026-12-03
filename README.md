@@ -70,9 +70,19 @@ const { data, evidence } = await vn.extractVideoData({
   include_scenes: true,
 });
 console.log(data, evidence);
+
+// A TikTok LIVE transcribed in real time, sentence by sentence (Enterprise plans)
+const { session } = await vn.startTikTokLiveTranscription({ username: 'tiktok' });
+try {
+  for await (const event of vn.streamTikTokLiveTranscriptionEvents({ session_id: session.id })) {
+    if (event.event === 'final') console.log(event.data.start, event.data.text);
+  }
+} finally {
+  await vn.stopTikTokLiveTranscription(session.id);
+}
 ```
 
-For full SDK documentation, see [`vidnavigator/README.md`](./vidnavigator/README.md).
+For full SDK documentation, see [`vidnavigator/README.md`](./vidnavigator/README.md). What each call costs and the limits that apply are in the [API documentation](https://docs.vidnavigator.com).
 
 ## Contributing
 

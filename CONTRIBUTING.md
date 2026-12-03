@@ -4,7 +4,7 @@ This guide covers the development workflow: building, testing, and publishing a 
 
 ## Prerequisites
 
-- Node.js 16+
+- Node.js 18+ (the unit tests of the LIVE transcription event stream use the global `Response` and `ReadableStream`)
 - npm
 - A VidNavigator API key (for integration tests)
 
@@ -40,7 +40,7 @@ Tests live in `tests/` and are plain Node.js scripts (no test framework required
 
 | Command | Scope | Network? | Duration |
 |---|---|---|---|
-| `npm run test:unit` | Models, errors, exports, mocked client calls (background jobs: blocking + `submit()` + `resume()`, poll cadence, timeouts, failures, error mapping), webhook signatures. Fails if the SDK ever calls a synchronous speech-to-text endpoint | No | ~1s |
+| `npm run test:unit` | Models, errors, exports, mocked client calls (background jobs: blocking + `submit()` + `resume()`, poll cadence, timeouts, failures, error mapping), the LIVE transcription calls and their event stream (parsing, reconnection, stopping), webhook signatures. Fails if the SDK ever calls a synchronous speech-to-text endpoint | No | ~20s |
 | `npm run test:integration` | Every live API endpoint (health, usage, transcripts, transcribe jobs, namespaces, extraction jobs, search, errors) | Yes | ~90-120s |
 | `npm run test:files` | Full file lifecycle: upload `tests/media/video-test.mp4`, poll, get, extract, delete | Yes | ~3-5 min |
 | `npm test` | Unit + integration | Yes | ~90-120s |
@@ -63,6 +63,7 @@ Some live tests are slow or cost extra credits, so they only run when their vari
 | `TEST_TIKTOK_PROFILE_URL` | TikTok profile scrape submit / poll / pagination (e.g. `https://www.tiktok.com/@tiktok`) |
 | `TEST_TIKTOK_SEARCH_QUERY` | TikTok keyword search with `sort_by` / `published_within`, and with `country: 'fr'` (e.g. `ai tools`) |
 | `TEST_TIKTOK_LIVE_QUERY` | TikTok LIVE search: rooms, stream URLs, `include_stream_urls: false`, `country: 'gb'` (e.g. `gaming`, which had LIVE rooms in the US in every run) |
+| `TEST_TIKTOK_LIVE_TRANSCRIBE` | TikTok LIVE transcription: start, the event stream, get, list, start again, stop. Its value is a streamer who is on air at that moment: a username, a room id or a LIVE URL. Needs a key of an Enterprise plan; the session is stopped at the end |
 | `TEST_TWEET_ID` | `getTweetStatement` and `tweetStatement.submit()` (use a tweet with real content, e.g. `1585841080431321088`) |
 | `TEST_WATCH_URL` | Watch success path: `watch()` with its scenes, transcript and usage, `watch.submit()` with `include_transcript: false`, and `watchVideo()` (a short video on any supported platform) |
 

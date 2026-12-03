@@ -599,6 +599,65 @@ async function run() {
     console.log('--- TikTok LIVE search skipped (TEST_TIKTOK_LIVE_QUERY not set) ---');
   }
 
+  // ── Optional TikTok LIVE transcription (a key of an Enterprise plan, and a streamer who is on air) ──
+  if (process.env.TEST_TIKTOK_LIVE_TRANSCRIBE) {
+    console.log('--- TikTok LIVE transcription ---');
+    const target = process.env.TEST_TIKTOK_LIVE_TRANSCRIBE;
+    const room = /^\d+$/.test(target) ? { room_id: target } : /^https?:\/\//.test(target) ? { url: target } : { username: target };
+    let liveSessionId;
+    try {
+      const started = await client.startTikTokLiveTranscription({ ...room, include_partials: true, max_duration_minutes: 2 });
+      liveSessionId = started.session.id;
+      assert(started.session instanceof sdk.TikTokLiveTranscriptionSession && started.session.isActive, 'startTikTokLiveTranscription returns an active session', started.session.status);
+      assert(typeof started.session.room.id === 'string' && /^\d+$/.test(started.session.room.id), 'the room id of the session is a string of digits');
+      const again = await client.startTikTokLiveTranscription(room);
+      assert(again.session.id === liveSessionId, 'starting the same room again returns the running session');
+
+      // From the first event still kept, until a sentence is complete (a LIVE can stay silent: 90 s at most).
+      const seen = [];
+      for await (const event of client.streamTikTokLiveTranscriptionEvents({ session_id: liveSessionId, after: 0, signal: AbortSignal.timeout(90000) })) {
+        seen.push(event);
+        if (event.event === 'final' || event.event === 'ended') break;
+      }
+      assert(seen.length > 0 && seen[0].event === 'started' && seen.every((e) => e.session_id === liveSessionId), 'the event stream starts with the started event of this session', seen.map((e) => e.event).join(','));
+      const sentence = seen.find((e) => e.event === 'final');
+      if (sentence) {
+        assert(sentence.data instanceof sdk.TikTokLiveTranscriptSegment && sentence.data.seq === 1 && Number.isInteger(sentence.id), 'a final event carries the first sentence and an id');
+        assert(typeof sentence.data.text === 'string' && sentence.data.end >= sentence.data.start, 'the sentence has a text, a start and an end');
+      } else {
+        console.log('  (no sentence within 90 s: nobody spoke)');
+      }
+
+      const page = await client.getTikTokLiveTranscription(liveSessionId, { after_seq: 0, limit: 5 });
+      assert(page.session.id === liveSessionId && Array.isArray(page.segments) && page.pagination.after_seq === 0, 'getTikTokLiveTranscription returns the session and a page of sentences');
+      assert(page.segments.every((s, i) => s instanceof sdk.TikTokLiveTranscriptSegment && s.seq === i + 1), 'the sentences are numbered from 1, without gaps');
+      const { sessions } = await client.listTikTokLiveTranscriptions();
+      assert(sessions.some((s) => s.id === liveSessionId), 'listTikTokLiveTranscriptions has the running session');
+
+      const stopping = await client.stopTikTokLiveTranscription(liveSessionId);
+      assert(stopping.session.stop_requested === true || stopping.session.status === 'ended', 'stopTikTokLiveTranscription asks for the stop');
+      let last = stopping.session;
+      for (let i = 0; i < 30 && last.isActive; i++) {
+        await sleep(1000);
+        last = (await client.getTikTokLiveTranscription(liveSessionId, { limit: 1 })).session;
+      }
+      assert(last.status === 'ended' && last.end_reason === 'stopped', 'the stopped session ends with end_reason stopped', `${last.status} / ${last.end_reason}`);
+    } catch (e) {
+      fail('TikTok LIVE transcription', `${e.name}: ${e.message}`);
+    } finally {
+      // Never leave a session running.
+      if (liveSessionId) await client.stopTikTokLiveTranscription(liveSessionId).catch(() => {});
+    }
+    try {
+      await client.getTikTokLiveTranscription('00000000-0000-4000-8000-000000000000');
+      fail('getTikTokLiveTranscription unknown session throws');
+    } catch (e) {
+      assert(e instanceof sdk.NotFoundError && e.error_code === 'session_not_found', 'getTikTokLiveTranscription unknown session throws NotFoundError session_not_found', e && `${e.name}: ${e.error_code}`);
+    }
+  } else {
+    console.log('--- TikTok LIVE transcription skipped (TEST_TIKTOK_LIVE_TRANSCRIBE not set) ---');
+  }
+
   // ── Optional tweet statement extraction ──
   if (process.env.TEST_TWEET_ID) {
     console.log('--- getTweetStatement ---');

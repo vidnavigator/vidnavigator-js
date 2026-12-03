@@ -15,6 +15,7 @@ The official JavaScript/TypeScript SDK for the [VidNavigator Developer API](http
 - **Scenes in extraction and tweet analysis** — with `include_scenes`, an extraction reads what the video shows as well as what it says, for online videos and for uploaded files, and a tweet analysis reads what the post's videos show.
 - **Async TikTok profile scraping, keyword search and LIVE search** — collect public TikTok videos, or LIVE rooms with their stream URLs, in the background, then read results via cursor pagination or a signed `download_url`, optionally notified by webhook.
 - **TikTok LIVE room** — check one room or streamer right away, with its latest comments, pinned comment and top viewers.
+- **TikTok LIVE transcription in real time**: what is said in a LIVE room, sentence by sentence as it is said, over one event stream, by polling or by webhook (Enterprise plans).
 - **Instagram carousel support** — select a specific video by index, or transcribe every video in a carousel post with one call.
 - **Structured data extraction** — say in plain words what to extract (`what_to_extract`), or define a JSON Schema, and receive typed fields from what a video or a file says and shows, with the moments each value comes from (`evidence`).
 - **AI search and reranking** — YouTube search and file search with AI ranking/reranking and rich result metadata.
@@ -55,7 +56,7 @@ yarn add vidnavigator
 pnpm add vidnavigator
 ```
 
-**Requirements:** Node.js 16+ (18+ for the examples that use the global `fetch`) and a [VidNavigator API key](https://vidnavigator.com).
+**Requirements:** Node.js 16+ (18+ for the LIVE transcription event stream and for the examples that use the global `fetch`) and a [VidNavigator API key](https://vidnavigator.com).
 
 The SDK is for server-side use: it reads local files for uploads and schema files, and your API key should never be shipped to a browser.
 
@@ -78,6 +79,7 @@ CommonJS works too: `const { VidNavigatorClient } = require('vidnavigator');`
 | `apiKey` | (required) | Your VidNavigator API key |
 | `baseURL` | `https://api.vidnavigator.com/v1` | API base URL |
 | `axiosConfig` | | Passed to the underlying [axios](https://axios-http.com/docs/req_config) instance: HTTP timeout, proxy, extra headers, ... |
+| `fetch` | the global `fetch` | Reads the [LIVE transcription event stream](#6d-tiktok-live-transcription-in-real-time), the one call that does not go through axios. Pass your own to route the stream through a proxy |
 
 ```ts
 const vn = new VidNavigatorClient({
@@ -585,6 +587,44 @@ if (room.isLive) {
 - A room or account that does not exist throws `NotFoundError` (`error_code` `'live_not_found'`). The call usually takes a few seconds; a shorter `axiosConfig.timeout` is raised to two minutes for it.
 - Billing: 1 `residential_request` per room, 2 with `include_comments` (1 when the room has ended). Not billed when the room is not found.
 
+### 6d. TikTok LIVE transcription in real time
+
+`vn.startTikTokLiveTranscription()` transcribes what is said in a TikTok LIVE room, as it is said. Name the room by `room_id`, `username` or `url` (exactly one); it must be on air. The call answers at once with a session, and `vn.streamTikTokLiveTranscriptionEvents()` delivers each sentence as it comes. Available on Enterprise plans.
+
+```ts
+const { session } = await vn.startTikTokLiveTranscription({
+  username: 'tiktok',
+  include_partials: true, // also stream the sentence being said
+  include_speakers: true, // a speaker label on each sentence
+});
+
+try {
+  for await (const event of vn.streamTikTokLiveTranscriptionEvents({ session_id: session.id })) {
+    if (event.event === 'final') {
+      const sentence = event.data; // a TikTokLiveTranscriptSegment: it will not change
+      console.log(`#${sentence.seq} ${sentence.start.toFixed(1)}s ${sentence.speaker ?? ''} ${sentence.text}`);
+    } else if (event.event === 'partial') {
+      console.log('...', event.data.text); // the sentence being said: it can still change
+    } else if (event.event === 'ended') {
+      console.log('over:', event.data.end_reason ?? event.data.error?.code);
+    }
+  }
+} finally {
+  await vn.stopTikTokLiveTranscription(session.id); // changes nothing when the session is already over
+}
+```
+
+- A `final` sentence is delivered once, typically one to two seconds after it was said, and never changes. It has its number in the session (`seq`, from 1, without gaps), its `start` and `end` in seconds from the start of the session, its `text`, its `language` and a `timestamp` (a `Date`). The language is detected sentence by sentence, so a LIVE can mix languages; pass `language` when you know it. With `include_speakers`, `speaker` is a label (`'A'`, `'B'`, ...) that tells the voices apart; it does not identify people.
+- The session runs until the LIVE ends, you stop it, or `max_duration_minutes` is reached: `end_reason` says which. One session per room: starting a room your organization already transcribes returns the running session.
+- Three ways to read the sentences, which can be combined: the event stream above, polling with `vn.getTikTokLiveTranscription(session.id, { after_seq })` (pass `pagination.next_after_seq` of an answer as the next `after_seq`), or a `webhook_url` given at the start.
+- One stream carries every session of your organization. With `session_id` it keeps one, and the loop finishes by itself after that session's `ended` event. The stream has no time limit: when the connection drops, the SDK connects again and resumes after the last event received, so no final sentence is lost. Leave the loop with `break`, or abort a `signal`, to close the connection.
+- Without `after`, the stream starts with the events to come (for a session that is already over: with its `ended` event, so the loop finishes at once). Pass `after: 0` to also receive what is still kept from before; pass the `id` of the last event you handled to resume after it.
+- The webhook of a session receives `tiktok_live_transcribe.segments` (the final sentences since the previous delivery) and `tiktok_live_transcribe.ended`, signed like every webhook: `constructWebhookEvent<TikTokLiveTranscriptionWebhookEvent>(rawBody, signature, secret)`. The account-wide default webhook is not used: give `webhook_url` at the start.
+- `vn.listTikTokLiveTranscriptions()` lists the sessions in progress, and the ended ones too with `{ status: 'all' }`.
+- Errors at the start: `LiveEndedError` (the LIVE is not on air), `NotFoundError` (`error_code` `'live_not_found'`), `AccessDeniedError` (the plan does not include LIVE transcription), `TooManyActiveSessionsError` (your organization's own limit of rooms at once is reached) and `SystemOverloadError` (the service cannot take one more room right now: nothing was started, retry after `retry_after_seconds`).
+- The event stream needs Node.js 18 or later (it reads with the global `fetch`), or a `fetch` passed in the client configuration.
+- Limits, how long a session stays readable and what LIVE transcription costs: see the [documentation](https://docs.vidnavigator.com).
+
 ### 7. Instagram carousel posts (multiple videos)
 
 Instagram carousel posts can contain multiple videos. You can select a specific video by index, or transcribe them all at once:
@@ -915,7 +955,7 @@ console.log(`Channels indexed: ${usage.channelsIndexed.used} / ${usage.channelsI
 console.log(`Period ends: ${usage.billingPeriod.end?.toISOString() ?? 'no subscription period'}`);
 ```
 
-`usage.usage` has one counter per meter: `standardRequest`, `residentialRequest`, `searchRequest`, `analysisRequest`, `sceneAnalysisHour`, `transcriptionHour`, `watchHour` and `frameAnalysis`. `frameAnalysis` (unit `'frames'`) counts the scenes charged in the former unit, before `watchHour`. The older `videoTranscripts`, `youtubeTranscripts`, `videoSearches`, `videoAnalyses`, `videoSceneAnalyses` and `videoUploads` are deprecated: the API no longer sends them. `usagePeriod` and `billingPeriod` have `start` and `end` as `Date`s, or `undefined` when the account has no subscription period.
+`usage.usage` has one counter per meter: `standardRequest`, `residentialRequest`, `searchRequest`, `analysisRequest`, `sceneAnalysisHour`, `transcriptionHour`, `watchHour`, `liveTranscriptionHour` (hours of TikTok LIVE transcribed in real time) and `frameAnalysis`. `frameAnalysis` (unit `'frames'`) counts the scenes charged in the former unit, before `watchHour`. The older `videoTranscripts`, `youtubeTranscripts`, `videoSearches`, `videoAnalyses`, `videoSceneAnalyses` and `videoUploads` are deprecated: the API no longer sends them. `usagePeriod` and `billingPeriod` have `start` and `end` as `Date`s, or `undefined` when the account has no subscription period.
 
 ### Per-call usage
 
@@ -947,7 +987,7 @@ if (usage) {
 
 `credits_remaining_after` is the number of credits left on the account (monthly + purchased) after this request's charges. It is `undefined` on plans without a credit limit, where the API leaves it out.
 
-`service_type` is one of: `standard_request`, `residential_request`, `transcription_hour`, `watch_hour`, `analysis_request`, `search_request`, `scene_analysis_hour`. `watch_hour` replaces `frame_analysis`, the former meter of the scenes. What each meter costs: see the [documentation](https://docs.vidnavigator.com/api-reference/usage-costs). LLM token counts (for `/extract/*` and `/youtube/search`) are nested inside the `analysis_request` charge — read them via the `analysis_tokens` accessor rather than expecting flat `total_tokens`. When a charge is waived, the entry carries `waived: true` + `credits_saved`, and the block carries a top-level `waived.credits_saved`.
+`service_type` is one of: `standard_request`, `residential_request`, `transcription_hour`, `live_transcription_hour`, `watch_hour`, `analysis_request`, `search_request`, `scene_analysis_hour`. `watch_hour` replaces `frame_analysis`, the former meter of the scenes. What each meter costs: see the [documentation](https://docs.vidnavigator.com/api-reference/usage-costs). LLM token counts (for `/extract/*` and `/youtube/search`) are nested inside the `analysis_request` charge — read them via the `analysis_tokens` accessor rather than expecting flat `total_tokens`. When a charge is waived, the entry carries `waived: true` + `credits_saved`, and the block carries a top-level `waived.credits_saved`.
 
 ---
 
@@ -996,7 +1036,7 @@ Results: `transcribe` → same shape as `transcribeVideo()`; `watch` → `WatchR
 | `verifyWebhookSignature(rawBody, signatureHeader, secret, options?)` | Same check, returning `true` / `false` |
 | `WEBHOOK_HEADERS` | Header names: `signature`, `delivery`, `event`, `taskId` |
 
-`options`: `toleranceSeconds` (default `300`, `0` turns the check off). Event types: `transcribe.*`, `watch.*`, `extract_video.*`, `tweet_statement.*`, `tiktok_profile.*`, `tiktok_search.*`, `tiktok_live_search.*`, each with `.completed` or `.failed`.
+`options`: `toleranceSeconds` (default `300`, `0` turns the check off). Event types: `transcribe.*`, `watch.*`, `extract_video.*`, `tweet_statement.*`, `tiktok_profile.*`, `tiktok_search.*`, `tiktok_live_search.*`, each with `.completed` or `.failed`. The webhook of a LIVE transcription session has two events of its own, `tiktok_live_transcribe.segments` and `tiktok_live_transcribe.ended`, typed `TikTokLiveTranscriptionWebhookEvent`: pass it as the type argument, `constructWebhookEvent<TikTokLiveTranscriptionWebhookEvent>(...)`.
 
 ### TikTok
 
@@ -1012,6 +1052,11 @@ Results: `transcribe` → same shape as `transcribeVideo()`; `watch` → `WatchR
 | `submitTikTokLiveSearch(payload)` | Start an async TikTok LIVE search. Returns a `task_id` immediately. Options: `max_results`, `country`, `include_stream_urls`, `webhook_url` |
 | `getTikTokLiveSearch(task_id, query?)` | Poll LIVE search status and retrieve a page of rooms. Options: `cursor`, `limit`, `include_usage` |
 | `getTikTokLiveRoom(payload)` | One LIVE room right away, by `room_id`, `username` or `url`. Options: `include_comments`, `comments_limit`, `include_stream_urls`, `include_usage` |
+| `startTikTokLiveTranscription(payload)` | Start transcribing a LIVE room in real time, by `room_id`, `username` or `url`. Options: `language`, `max_duration_minutes`, `include_partials`, `include_speakers`, `webhook_url`. Returns `{ session, events_url, check_status_url }`; the running session when the room is already transcribed |
+| `streamTikTokLiveTranscriptionEvents(options?)` | The events of your sessions as they happen, for `for await`: `started`, `final`, `partial`, `ended`. Options: `session_id`, `after`, `reconnect`, `signal` |
+| `getTikTokLiveTranscription(session_id, query?)` | A session and a page of its final sentences. Options: `after_seq`, `limit`. Returns `{ session, segments, partial, pagination }` |
+| `listTikTokLiveTranscriptions(query?)` | The sessions in progress, or all of them with `status: 'all'`. Returns `{ sessions }` |
+| `stopTikTokLiveTranscription(session_id)` | Stop a session. Returns `{ session }` |
 
 Completed profile tasks include `videos`; completed search tasks include `results`. Both include `pagination`, optional `stats`, and an optional short-lived `download_url` for retrieving the whole result as JSON. Failed tasks include `error` (`{ error, message, http_status }`); the older `error_message` string still works but is deprecated. Datetime filters use `after_datetime` and `before_datetime`, each accepting either `YYYY-MM-DD` or full ISO datetime strings with timezone; TikTok `published_at` values are parsed into JavaScript `Date` objects, and numeric counters such as `views` and `likes` are normalized to integers.
 
@@ -1116,6 +1161,8 @@ try {
 | `StorageQuotaExceededError` | 402 | The storage of the plan is full (`storage_quota_exceeded`, on upload). A `PaymentRequiredError`, from 3.0.2 |
 | `RateLimitExceededError` | 429 | Too many requests (`rate_limit_exceeded`): see the [rate limits](https://docs.vidnavigator.com/api-reference/rate-limiting) |
 | `TooManyActiveJobsError` | 429 | A job could not start: too many of your jobs are already running (`too_many_active_jobs`). Extends `RateLimitExceededError` |
+| `TooManyActiveSessionsError` | 429 | A LIVE transcription could not start: your organization's limit of rooms transcribed at once is reached (`too_many_active_sessions`). Not a `RateLimitExceededError`: stop a session or wait for one to end |
+| `LiveEndedError` | 409 | A LIVE transcription could not start: the LIVE is not on air (`live_ended`) |
 | `GeoRestrictedError` | 451 | Content unavailable in your region |
 | `ServerError` | 5xx | Unexpected server error |
 | `SystemOverloadError` | 503 | Temporary overload (has `retry_after_seconds`) |
@@ -1157,7 +1204,17 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `TikTokLiveSearchTask` | TikTok LIVE search task with status, rooms, pagination, `download_url`, `error`, `webhook`; billing follows `stats.results_count` and `stats.pages_fetched` |
 | `TikTokLiveRoom` | A LIVE room: author, `stats.viewers`, `hashtags`, `category`, `game_tags`, `started_at` as a `Date`, and `stream_urls` (FLV / HLS by quality, audio only) |
 | `TikTokLiveRoomDetail` | A `TikTokLiveRoom` from `getTikTokLiveRoom`: `status` / `isLive`, `ended_at`, `stats.new_followers`, `author.bio`, `share_url`, `chat_enabled`, `subscribers_only`, `products` |
+| `TikTokLiveTranscriptionSession` | A real-time transcription session on a LIVE room: `id`, `status` / `isActive`, `end_reason`, `error`, `room` (its `id` is a string), `duration_seconds`, `segments_count`, `stop_requested`, dates as `Date` |
+| `TikTokLiveTranscriptSegment` | A final sentence of a LIVE transcription: `seq`, `start`, `end`, `text`, `language`, `speaker`, `timestamp` as a `Date` |
 | `TweetStatement` | Structured X/Twitter claim analysis, topics, entities, tone, intent, and source text; with `include_scenes`, `frames_analyzed` and `scenes_error` |
+
+## What's new in 3.5.0
+
+- **TikTok LIVE transcription in real time** (Enterprise plans): [`startTikTokLiveTranscription()`](#6d-tiktok-live-transcription-in-real-time) starts a session on a LIVE room, `streamTikTokLiveTranscriptionEvents()` delivers each sentence as it is said in a `for await` loop that reconnects by itself, `getTikTokLiveTranscription()` reads the sentences in pages, `listTikTokLiveTranscriptions()` lists the sessions and `stopTikTokLiveTranscription()` stops one. New models `TikTokLiveTranscriptionSession` and `TikTokLiveTranscriptSegment`.
+- **Two errors of its own:** `LiveEndedError` (HTTP 409, the LIVE is not on air) and `TooManyActiveSessionsError` (HTTP 429, your organization's limit of rooms at once is reached; not a `RateLimitExceededError`).
+- **Its webhook events,** `tiktok_live_transcribe.segments` and `tiktok_live_transcribe.ended`, are typed `TikTokLiveTranscriptionWebhookEvent`; `constructWebhookEvent()` takes the event type as a type argument and returns `WebhookEvent` as before without one.
+- **Usage:** `'live_transcription_hour'` is added to `UsageServiceType`, and `getUsage()` has `usage.liveTranscriptionHour` (unit `'hours'`).
+- **`fetch` in the client configuration:** the event stream reads with the global `fetch` (Node.js 18+); pass your own to route it through a proxy.
 
 ## What's new in 3.4.0
 
