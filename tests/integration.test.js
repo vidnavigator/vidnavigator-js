@@ -599,7 +599,7 @@ async function run() {
     console.log('--- TikTok LIVE search skipped (TEST_TIKTOK_LIVE_QUERY not set) ---');
   }
 
-  // ── Optional TikTok LIVE transcription (a key of an Enterprise plan, and a streamer who is on air) ──
+  // ── Optional TikTok LIVE transcription (uses credits; needs a streamer who is on air) ──
   if (process.env.TEST_TIKTOK_LIVE_TRANSCRIBE) {
     console.log('--- TikTok LIVE transcription ---');
     const target = process.env.TEST_TIKTOK_LIVE_TRANSCRIBE;

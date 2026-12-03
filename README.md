@@ -71,7 +71,7 @@ const { data, evidence } = await vn.extractVideoData({
 });
 console.log(data, evidence);
 
-// A TikTok LIVE transcribed in real time, sentence by sentence (Enterprise plans)
+// A TikTok LIVE transcribed in real time, sentence by sentence
 const { session } = await vn.startTikTokLiveTranscription({ username: 'tiktok' });
 try {
   for await (const event of vn.streamTikTokLiveTranscriptionEvents({ session_id: session.id })) {

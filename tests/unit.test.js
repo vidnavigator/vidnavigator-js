@@ -2416,7 +2416,7 @@ async function runLiveTranscriptionErrorTests() {
     ['start 503 system_overload', START, start, 503, error('system_overload', 'LIVE transcription is at full capacity right now', { retry_after_seconds: 60 }), sdk.SystemOverloadError],
     ['start 503 service_unavailable', START, start, 503, error('service_unavailable', 'Temporarily unavailable'), sdk.SystemOverloadError],
     ['start 404 live_not_found', START, start, 404, error('live_not_found', 'No TikTok LIVE room found'), sdk.NotFoundError],
-    ['start 403 access_denied', START, start, 403, error('access_denied', 'TikTok LIVE transcription is available on Enterprise plans'), sdk.AccessDeniedError],
+    ['start 403 access_denied', START, start, 403, error('access_denied', 'TikTok LIVE transcription is not enabled for your organization'), sdk.AccessDeniedError],
     ['start 502 live_room_unavailable', START, start, 502, error('live_room_unavailable', 'TikTok did not serve this LIVE room'), sdk.ServerError],
     ['start 402 insufficient_credits', START, start, 402, error('insufficient_credits', 'Insufficient credits'), sdk.InsufficientCreditsError],
     ['start 400 invalid_parameter', START, start, 400, error('invalid_parameter', 'Provide exactly one of room_id, username or url'), sdk.BadRequestError],
@@ -2424,10 +2424,10 @@ async function runLiveTranscriptionErrorTests() {
     ['start 401', START, start, 401, error('invalid_api_key', 'Invalid API key'), sdk.AuthenticationError],
     ['get 404 session_not_found', `GET ${ONE}`, () => client.getTikTokLiveTranscription(LIVE_SESSION_ID), 404, error('session_not_found', 'No LIVE transcription session with this id'), sdk.NotFoundError],
     ['get 400 invalid_parameter', `GET ${ONE}`, () => client.getTikTokLiveTranscription(LIVE_SESSION_ID, { limit: 9999 }), 400, error('invalid_parameter', 'limit must be an integer from 1 to 500'), sdk.BadRequestError],
-    ['get 403 access_denied', `GET ${ONE}`, () => client.getTikTokLiveTranscription(LIVE_SESSION_ID), 403, error('access_denied', 'Available on Enterprise plans'), sdk.AccessDeniedError],
+    ['get 403 access_denied', `GET ${ONE}`, () => client.getTikTokLiveTranscription(LIVE_SESSION_ID), 403, error('access_denied', 'Not enabled for your organization'), sdk.AccessDeniedError],
     ['stop 404 session_not_found', `DELETE ${ONE}`, () => client.stopTikTokLiveTranscription(LIVE_SESSION_ID), 404, error('session_not_found', 'No LIVE transcription session with this id'), sdk.NotFoundError],
     ['stop 429 rate_limit_exceeded', `DELETE ${ONE}`, () => client.stopTikTokLiveTranscription(LIVE_SESSION_ID), 429, error('rate_limit_exceeded', 'Too many requests'), sdk.RateLimitExceededError],
-    ['list 403 access_denied', 'GET /tiktok/live/transcribe', () => client.listTikTokLiveTranscriptions(), 403, error('access_denied', 'Available on Enterprise plans'), sdk.AccessDeniedError],
+    ['list 403 access_denied', 'GET /tiktok/live/transcribe', () => client.listTikTokLiveTranscriptions(), 403, error('access_denied', 'Not enabled for your organization'), sdk.AccessDeniedError],
     ['list 400 invalid_parameter', 'GET /tiktok/live/transcribe', () => client.listTikTokLiveTranscriptions({ status: 'nope' }), 400, error('invalid_parameter', 'status must be "active" or "all"'), sdk.BadRequestError],
   ];
   const thrown = {};
@@ -2670,7 +2670,7 @@ async function runLiveEventStreamTests() {
   const refuse = (code, message) => ({ status: 'error', error: code, error_code: code, message });
   const refusals = [
     [401, refuse('invalid_api_key', 'Invalid API key'), sdk.AuthenticationError],
-    [403, refuse('access_denied', 'TikTok LIVE transcription is available on Enterprise plans'), sdk.AccessDeniedError],
+    [403, refuse('access_denied', 'TikTok LIVE transcription is not enabled for your organization'), sdk.AccessDeniedError],
     [404, refuse('session_not_found', 'No LIVE transcription session with this id in your organization'), sdk.NotFoundError],
     [429, refuse('rate_limit_exceeded', 'Too many requests'), sdk.RateLimitExceededError],
     [400, refuse('invalid_parameter', 'after (or the Last-Event-ID header) must be an event id'), sdk.BadRequestError],

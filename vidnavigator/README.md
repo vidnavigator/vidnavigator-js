@@ -15,7 +15,7 @@ The official JavaScript/TypeScript SDK for the [VidNavigator Developer API](http
 - **Scenes in extraction and tweet analysis** — with `include_scenes`, an extraction reads what the video shows as well as what it says, for online videos and for uploaded files, and a tweet analysis reads what the post's videos show.
 - **Async TikTok profile scraping, keyword search and LIVE search** — collect public TikTok videos, or LIVE rooms with their stream URLs, in the background, then read results via cursor pagination or a signed `download_url`, optionally notified by webhook.
 - **TikTok LIVE room** — check one room or streamer right away, with its latest comments, pinned comment and top viewers.
-- **TikTok LIVE transcription in real time**: what is said in a LIVE room, sentence by sentence as it is said, over one event stream, by polling or by webhook (Enterprise plans).
+- **TikTok LIVE transcription in real time**: what is said in a LIVE room, sentence by sentence as it is said, over one event stream, by polling or by webhook.
 - **Instagram carousel support** — select a specific video by index, or transcribe every video in a carousel post with one call.
 - **Structured data extraction** — say in plain words what to extract (`what_to_extract`), or define a JSON Schema, and receive typed fields from what a video or a file says and shows, with the moments each value comes from (`evidence`).
 - **AI search and reranking** — YouTube search and file search with AI ranking/reranking and rich result metadata.
@@ -589,7 +589,7 @@ if (room.isLive) {
 
 ### 6d. TikTok LIVE transcription in real time
 
-`vn.startTikTokLiveTranscription()` transcribes what is said in a TikTok LIVE room, as it is said. Name the room by `room_id`, `username` or `url` (exactly one); it must be on air. The call answers at once with a session, and `vn.streamTikTokLiveTranscriptionEvents()` delivers each sentence as it comes. Available on Enterprise plans.
+`vn.startTikTokLiveTranscription()` transcribes what is said in a TikTok LIVE room, as it is said. Name the room by `room_id`, `username` or `url` (exactly one); it must be on air. The call answers at once with a session, and `vn.streamTikTokLiveTranscriptionEvents()` delivers each sentence as it comes. How many rooms can be transcribed at once depends on the plan: see the [limits](https://docs.vidnavigator.com/api-reference/rate-limiting).
 
 ```ts
 const { session } = await vn.startTikTokLiveTranscription({
@@ -1210,7 +1210,7 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 
 ## What's new in 3.5.0
 
-- **TikTok LIVE transcription in real time** (Enterprise plans): [`startTikTokLiveTranscription()`](#6d-tiktok-live-transcription-in-real-time) starts a session on a LIVE room, `streamTikTokLiveTranscriptionEvents()` delivers each sentence as it is said in a `for await` loop that reconnects by itself, `getTikTokLiveTranscription()` reads the sentences in pages, `listTikTokLiveTranscriptions()` lists the sessions and `stopTikTokLiveTranscription()` stops one. New models `TikTokLiveTranscriptionSession` and `TikTokLiveTranscriptSegment`.
+- **TikTok LIVE transcription in real time**: [`startTikTokLiveTranscription()`](#6d-tiktok-live-transcription-in-real-time) starts a session on a LIVE room, `streamTikTokLiveTranscriptionEvents()` delivers each sentence as it is said in a `for await` loop that reconnects by itself, `getTikTokLiveTranscription()` reads the sentences in pages, `listTikTokLiveTranscriptions()` lists the sessions and `stopTikTokLiveTranscription()` stops one. New models `TikTokLiveTranscriptionSession` and `TikTokLiveTranscriptSegment`.
 - **Two errors of its own:** `LiveEndedError` (HTTP 409, the LIVE is not on air) and `TooManyActiveSessionsError` (HTTP 429, your organization's limit of rooms at once is reached; not a `RateLimitExceededError`).
 - **Its webhook events,** `tiktok_live_transcribe.segments` and `tiktok_live_transcribe.ended`, are typed `TikTokLiveTranscriptionWebhookEvent`; `constructWebhookEvent()` takes the event type as a type argument and returns `WebhookEvent` as before without one.
 - **Usage:** `'live_transcription_hour'` is added to `UsageServiceType`, and `getUsage()` has `usage.liveTranscriptionHour` (unit `'hours'`).
