@@ -1149,8 +1149,8 @@ export class VidNavigatorClient {
    *
    * One stream carries every session of the organization. With `session_id` it keeps the events
    * of one, and finishes by itself after that session's `ended` event. Without `after` the stream
-   * starts with the events to come: pass `after: 0` to also receive what was kept from before,
-   * for instance the `ended` event of a session that is already over.
+   * starts with the events to come (for a session that is already over: with its `ended` event,
+   * so the loop finishes at once). Pass `after: 0` to also receive what was kept from before.
    *
    * The stream has no time limit. When the connection drops, or the server closes it, the SDK
    * connects again and resumes after the last event received, so no final sentence is lost
