@@ -5,6 +5,8 @@ export type UsageServiceType =
   | 'standard_request'
   | 'residential_request'
   | 'transcription_hour'
+  // Hours of TikTok LIVE transcribed in real time (quantity in hours).
+  | 'live_transcription_hour'
   // Hours of video watched: `watch`, and `include_scenes` (quantity in hours).
   | 'watch_hour'
   // Frames analyzed: the former unit of `watch`, replaced by `watch_hour`.
@@ -267,6 +269,8 @@ export interface UsageDataJSON {
     transcription_hour?: ActivityCountJSON;
     /** Hours of video watched by `watch` and by `include_scenes` (`unit: 'hours'`). */
     watch_hour?: ActivityCountJSON;
+    /** Hours of TikTok LIVE transcribed in real time (`unit: 'hours'`). */
+    live_transcription_hour?: ActivityCountJSON;
     /**
      * Frames analyzed (`unit: 'frames'`): the former unit of `watch`, replaced by `watch_hour`.
      * Past charges of the current period still carry it.
@@ -325,6 +329,8 @@ export class UsageData {
     transcriptionHour?: ActivityCount;
     /** Hours of video watched by `watch` and by `include_scenes`. */
     watchHour?: ActivityCount;
+    /** Hours of TikTok LIVE transcribed in real time. */
+    liveTranscriptionHour?: ActivityCount;
     /**
      * Frames analyzed: the former unit of `watch`, replaced by `watchHour`.
      * Past charges of the current period still carry it.
@@ -373,6 +379,9 @@ export class UsageData {
       sceneAnalysisHour: data.usage.scene_analysis_hour ? ActivityCount.fromJSON(data.usage.scene_analysis_hour) : undefined,
       transcriptionHour: data.usage.transcription_hour ? ActivityCount.fromJSON(data.usage.transcription_hour) : undefined,
       watchHour: data.usage.watch_hour ? ActivityCount.fromJSON(data.usage.watch_hour) : undefined,
+      liveTranscriptionHour: data.usage.live_transcription_hour
+        ? ActivityCount.fromJSON(data.usage.live_transcription_hour)
+        : undefined,
       frameAnalysis: data.usage.frame_analysis ? ActivityCount.fromJSON(data.usage.frame_analysis) : undefined,
       videoSceneAnalyses: data.usage.video_scene_analyses ? ActivityCount.fromJSON(data.usage.video_scene_analyses) : undefined,
       videoTranscripts: data.usage.video_transcripts ? ActivityCount.fromJSON(data.usage.video_transcripts) : undefined,

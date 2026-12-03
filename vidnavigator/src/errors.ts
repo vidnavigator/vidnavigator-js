@@ -139,7 +139,9 @@ export class GeoRestrictedError extends VidNavigatorError {
 }
 
 /**
- * Raised when the system is temporarily overloaded (HTTP 503), e.g. extraction overload.
+ * Raised when the system is temporarily overloaded (HTTP 503), e.g. extraction overload, or a
+ * LIVE transcription that cannot take one more room right now: nothing was started, retry after
+ * `retry_after_seconds`.
  */
 export class SystemOverloadError extends VidNavigatorError {
   public readonly retry_after_seconds?: number;
@@ -210,6 +212,32 @@ export class ScenesNotAvailableError extends VidNavigatorError {
     this.scenes_status = scenes_status;
     this.scenes_error = scenes_error;
     Object.setPrototypeOf(this, ScenesNotAvailableError.prototype);
+  }
+}
+
+/**
+ * Raised when a LIVE transcription cannot start because the LIVE is not on air: it has ended, or
+ * the streamer is offline (HTTP 409, `live_ended`). Nothing was started.
+ */
+export class LiveEndedError extends VidNavigatorError {
+  constructor(message: string, status_code?: number, error_code?: string, error_message?: string, details?: any) {
+    super(message, status_code, error_code, error_message, details);
+    this.name = 'LiveEndedError';
+    Object.setPrototypeOf(this, LiveEndedError.prototype);
+  }
+}
+
+/**
+ * Raised when a LIVE transcription cannot start because your organization has a limit of rooms
+ * transcribed at once and has reached it (HTTP 429, `too_many_active_sessions`). Nothing was
+ * started. Not a rate limit, and not a `RateLimitExceededError`: asking again does not help until
+ * one of your sessions ends, so stop one or wait for one to end.
+ */
+export class TooManyActiveSessionsError extends VidNavigatorError {
+  constructor(message: string, status_code?: number, error_code?: string, error_message?: string, details?: any) {
+    super(message, status_code, error_code, error_message, details);
+    this.name = 'TooManyActiveSessionsError';
+    Object.setPrototypeOf(this, TooManyActiveSessionsError.prototype);
   }
 }
 

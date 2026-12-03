@@ -6,6 +6,7 @@ export * from './FileInfo';
 export * from './Namespace';
 export * from './SearchResult';
 export * from './TikTok';
+export * from './TikTokLiveTranscription';
 export * from './TranscriptSegment';
 export * from './TweetStatement';
 export * from './VideoInfo';

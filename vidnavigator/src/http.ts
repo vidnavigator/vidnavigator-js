@@ -16,6 +16,8 @@ import {
   InsufficientCreditsError,
   TooManyActiveJobsError,
   ScenesNotAvailableError,
+  LiveEndedError,
+  TooManyActiveSessionsError,
 } from './errors';
 
 /** The codes of a 402 for "not enough credits"; `limit_exceeded` is the API's code for it before November 2026. */
@@ -69,12 +71,19 @@ export function buildApiError(status: number, data: any, fallbackMessage?: strin
           data?.scenes_error
         );
       }
+      if (errorCode === 'live_ended') {
+        return new LiveEndedError(message, status, errorCode, errorMessage, details);
+      }
       return new VidNavigatorError(message, status, errorCode, errorMessage, details);
     case 413:
       return new StorageQuotaExceededError(message, status, errorCode, errorMessage, details);
     case 429:
       if (errorCode === 'too_many_active_jobs') {
         return new TooManyActiveJobsError(message, status, errorCode, errorMessage, details);
+      }
+      // A limit of rooms transcribed at once, not a rate limit: waiting alone does not lift it.
+      if (errorCode === 'too_many_active_sessions') {
+        return new TooManyActiveSessionsError(message, status, errorCode, errorMessage, details);
       }
       return new RateLimitExceededError(message, status, errorCode, errorMessage, details);
     case 451:

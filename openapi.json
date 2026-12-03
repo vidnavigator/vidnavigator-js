@@ -6254,6 +6254,894 @@
           }
         }
       }
+    },
+    "/tiktok/live/transcribe": {
+      "post": {
+        "summary": "Transcribe a TikTok LIVE in real time",
+        "description": "Start transcribing what is said in a TikTok LIVE room, as it is said. Identify the room by `room_id`, by streamer (`username`) or by LIVE URL: send exactly one of the three. The room must be on air.\n\nThe call starts a **session** and answers at once with its `id`. From then on the room's sound is transcribed continuously, until the LIVE ends, you stop the session (`DELETE`), or `max_duration_minutes` is reached.\n\n**Reading the transcript.** Three ways, which can be combined:\n\n| How | Call | Best for |\n|---|---|---|\n| Event stream | `GET /tiktok/live/transcribe/events` | Receiving each sentence as it is said, over one HTTP connection for all your sessions |\n| Polling | `GET /tiktok/live/transcribe/{session_id}?after_seq=N` | Simple integrations, and catching up after an interruption |\n| Webhook | `webhook_url` in this request | Servers that prefer to be called |\n\n**Final and partial text.** A *final* sentence is delivered once, typically one to two seconds after it was said, and never changes: it has a number (`seq`), its start and end in the session, its language and, with `include_speakers`, a speaker label. With `include_partials`, the event stream also carries the sentence being said (`partial`), updated several times a second; a partial can still change, and is replaced by the final sentence.\n\n**One session per room.** Starting a session on a room your organization already transcribes returns the running session (`200`) instead of a second one.\n\nA session and its sentences stay readable for 24 hours after it ends.\n\nAvailable on Enterprise plans. When the service cannot take one more room at that moment, the call answers `503 system_overload` with `retry_after_seconds`: nothing was started, retry later. An organization can also have its own limit of rooms transcribed at the same time (`429 too_many_active_sessions`).\n\nUsually answers in 1-5 s, sometimes up to ~30 s; allow a client timeout of 120 s.",
+        "operationId": "startTikTokLiveTranscription",
+        "tags": [
+          "Speech to text"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "Exactly one of `room_id`, `username` or `url`.",
+                "properties": {
+                  "room_id": {
+                    "type": "string",
+                    "pattern": "^[0-9]{1,25}$",
+                    "description": "A LIVE room ID, as a string (it has more digits than a JavaScript number holds), e.g. the `id` of a `POST /tiktok/live/search` result.",
+                    "example": "7705498471838665494"
+                  },
+                  "username": {
+                    "type": "string",
+                    "description": "The streamer's TikTok username, with or without `@`: their current LIVE.",
+                    "example": "tiktok"
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "A LIVE URL (`https://www.tiktok.com/@username/live`), a profile URL (`https://www.tiktok.com/@username`), or a room's `share_url` (`https://m.tiktok.com/share/live/<room_id>`). Short `vm.tiktok.com` links are not accepted.",
+                    "example": "https://www.tiktok.com/@tiktok/live"
+                  },
+                  "language": {
+                    "type": "string",
+                    "pattern": "^[a-z]{2}$",
+                    "description": "The language spoken in the LIVE, as a two-letter code (`en`, `fr`, `ar`...), when you know it: it makes the transcript more accurate. Leave it out for a LIVE in several languages or in an unknown one: the language is then detected, sentence by sentence.",
+                    "example": "en"
+                  },
+                  "max_duration_minutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1440,
+                    "default": 60,
+                    "description": "The session stops by itself once this many minutes of the LIVE were transcribed (`end_reason: \"max_duration_reached\"`). A LIVE can last many hours: set what you need."
+                  },
+                  "include_partials": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Also deliver the sentence being said, as `partial` events on the event stream and as `partial` on the session's GET."
+                  },
+                  "include_speakers": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Add a `speaker` label (`A`, `B`...) to each final sentence, to tell the voices of the LIVE apart."
+                  },
+                  "webhook_url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Where to POST the final sentences as they come, and the end of the session (`LiveTranscriptionWebhookEvent`). Must be a publicly reachable https URL. The account-level default webhook is not used for LIVE transcription. See https://docs.vidnavigator.com/webhooks",
+                    "example": "https://example.com/hooks/vidnavigator"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The session is started. Its `status` is `starting`, then `listening` a second or two later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "session": {
+                          "$ref": "#/components/schemas/LiveTranscriptionSession"
+                        },
+                        "events_url": {
+                          "type": "string",
+                          "description": "The event stream of this session: `GET /tiktok/live/transcribe/events?session_id=<id>`.",
+                          "example": "/v1/tiktok/live/transcribe/events?session_id=3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55"
+                        },
+                        "check_status_url": {
+                          "type": "string",
+                          "description": "The session and its final sentences: `GET /tiktok/live/transcribe/{session_id}`.",
+                          "example": "/v1/tiktok/live/transcribe/3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Your organization already transcribes this room: the running session is returned, no second one is started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "session": {
+                          "$ref": "#/components/schemas/LiveTranscriptionSession"
+                        },
+                        "events_url": {
+                          "type": "string",
+                          "description": "The event stream of this session: `GET /tiktok/live/transcribe/events?session_id=<id>`.",
+                          "example": "/v1/tiktok/live/transcribe/events?session_id=3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55"
+                        },
+                        "check_status_url": {
+                          "type": "string",
+                          "description": "The session and its final sentences: `GET /tiktok/live/transcribe/{session_id}`.",
+                          "example": "/v1/tiktok/live/transcribe/3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "404": {
+            "description": "No such LIVE room: the room ID does not exist, or the account does not exist or has never gone LIVE (`live_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "live_not_found"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "live_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The LIVE is not on air: it has ended, or the streamer is offline (`live_ended`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "live_ended"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "live_ended"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Your organization has a limit of rooms transcribed at once and has reached it (`too_many_active_sessions`): stop a session or wait for one to end. Or too many requests (`rate_limit_exceeded`): wait `Retry-After` seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "too_many_active_sessions",
+                        "rate_limit_exceeded"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "too_many_active_sessions",
+                        "rate_limit_exceeded"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "TikTok did not serve the room. Retry later (`live_room_unavailable`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "live_room_unavailable"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "live_room_unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "LIVE transcription is not included in the plan of this API key (`access_denied`): it is available on Enterprise plans.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/SystemOverload"
+          }
+        }
+      },
+      "get": {
+        "summary": "List LIVE transcription sessions",
+        "description": "The LIVE transcription sessions of your organization, newest first: the ones in progress, or with `status=all` the ended ones too (kept 24 hours). Up to 100 sessions.",
+        "operationId": "listTikTokLiveTranscriptions",
+        "tags": [
+          "Speech to text"
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "`active` for the sessions in progress (`starting` or `listening`), `all` to add the ended and failed ones.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "all"
+              ],
+              "default": "active"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sessions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "sessions": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/LiveTranscriptionSession"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "LIVE transcription is not included in the plan of this API key (`access_denied`): it is available on Enterprise plans.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/tiktok/live/transcribe/events": {
+      "get": {
+        "summary": "Stream LIVE transcription events",
+        "description": "The events of your organization's LIVE transcription sessions, as they happen, over one HTTP connection that stays open ([Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html), `text/event-stream`). One connection carries every session of the organization; `session_id` keeps the events of one.\n\n| `event` | `data` | When |\n|---|---|---|\n| `started` | `session_id`, `status`, `started_at` | The session starts listening |\n| `final` | `session_id` and a final sentence (`LiveTranscriptSegment`) | A sentence is complete: it will not change |\n| `partial` | `session_id`, `text`, `start` | The sentence being said changed (sessions started with `include_partials`) |\n| `ended` | `session_id`, `status`, `end_reason`, `error`, `duration_seconds`, `segments_count`, `ended_at` | The session is over |\n\n```\nid: 4821\nevent: final\ndata: {\"session_id\":\"3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55\",\"seq\":57,\"start\":103.29,\"end\":104.88,\"text\":\"I'm from Gambia.\",\"language\":\"en\",\"timestamp\":\"2026-12-03T11:20:03.290Z\"}\n```\n\n**Resuming.** Every event except `partial` has an `id`, a number that grows by one with each event of your organization. When the connection is cut, reconnect with the last id you received in the `Last-Event-ID` header (an `EventSource` does it by itself) or in `after`: the stream resumes with the event that followed, so no final sentence is lost. Without either, the stream starts with the events to come. Events are kept 24 hours. A `partial` has no id and is not replayed.\n\nA comment line (`: keep-alive`) is sent every 15 seconds when there is nothing else to send. Connections are closed from time to time (deployments): reconnect with the last id.",
+        "operationId": "streamTikTokLiveTranscriptionEvents",
+        "tags": [
+          "Speech to text"
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": false,
+            "description": "Keep the events of this session only.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "Resume after this event id (same as the `Last-Event-ID` header). `0` replays every event still kept.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": false,
+            "description": "The id of the last event received on a previous connection.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stream of events. It stays open until you close it.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "Server-Sent Events: `id`, `event` and `data` lines, `data` being one JSON object."
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "description": "No session with this id in your organization (`session_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "session_not_found"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "session_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "LIVE transcription is not included in the plan of this API key (`access_denied`): it is available on Enterprise plans.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/tiktok/live/transcribe/{session_id}": {
+      "get": {
+        "summary": "Get a LIVE transcription session and its transcript",
+        "description": "The state of a session and its final sentences, in order. Read the transcript in pages: pass the `pagination.next_after_seq` of an answer as `after_seq` of the next call to receive only what was said since. While the session is `listening`, call again to follow the LIVE; this is also how to catch up after an interruption of the event stream.\n\nA session and its sentences stay readable for 24 hours after it ends.",
+        "operationId": "getTikTokLiveTranscription",
+        "tags": [
+          "Speech to text"
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "description": "The `id` of the session, as returned when it was started.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after_seq",
+            "in": "query",
+            "required": false,
+            "description": "Return the final sentences whose `seq` is greater than this.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The session and a page of its final sentences.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "session": {
+                          "$ref": "#/components/schemas/LiveTranscriptionSession"
+                        },
+                        "segments": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/LiveTranscriptSegment"
+                          }
+                        },
+                        "partial": {
+                          "type": "object",
+                          "nullable": true,
+                          "description": "The sentence being said, for a session started with `include_partials`; null between two sentences.",
+                          "properties": {
+                            "text": {
+                              "type": "string"
+                            },
+                            "start": {
+                              "type": "number",
+                              "description": "Seconds from the start of the session."
+                            }
+                          }
+                        },
+                        "pagination": {
+                          "type": "object",
+                          "properties": {
+                            "after_seq": {
+                              "type": "integer"
+                            },
+                            "next_after_seq": {
+                              "type": "integer",
+                              "description": "The `seq` of the last sentence returned: the `after_seq` of the next call."
+                            },
+                            "has_more": {
+                              "type": "boolean",
+                              "description": "True when sentences after `next_after_seq` already exist."
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "description": "No session with this id in your organization (`session_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "session_not_found"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "session_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "LIVE transcription is not included in the plan of this API key (`access_denied`): it is available on Enterprise plans.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Stop a LIVE transcription session",
+        "description": "Stop transcribing a room. The session ends within a few seconds (`status: \"ended\"`, `end_reason: \"stopped\"`); until then the answer shows `stop_requested: true`. What was transcribed stays readable for 24 hours. Stopping a session that is already over changes nothing and answers its final state.",
+        "operationId": "stopTikTokLiveTranscription",
+        "tags": [
+          "Speech to text"
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "description": "The `id` of the session, as returned when it was started.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The session, stopped or being stopped.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "session": {
+                          "$ref": "#/components/schemas/LiveTranscriptionSession"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No session with this id in your organization (`session_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "session_not_found"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "session_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "LIVE transcription is not included in the plan of this API key (`access_denied`): it is available on Enterprise plans.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6286,13 +7174,14 @@
                     "search_request",
                     "scene_analysis_hour",
                     "frame_analysis",
-                    "watch_hour"
+                    "watch_hour",
+                    "live_transcription_hour"
                   ],
                   "description": "The kind of charge."
                 },
                 "quantity": {
                   "type": "number",
-                  "description": "Net units consumed (hours for `transcription_hour` and `watch_hour`, frames for `frame_analysis`)."
+                  "description": "Net units consumed (hours for `transcription_hour`, `watch_hour` and `live_transcription_hour`, frames for `frame_analysis`)."
                 },
                 "credits": {
                   "type": "number",
@@ -6487,6 +7376,14 @@
                   }
                 ],
                 "description": "Hours of video watched: `/watch`, and `include_scenes` on extraction, tweet analysis and uploaded files"
+              },
+              "live_transcription_hour": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ActivityCount"
+                  }
+                ],
+                "description": "Hours of TikTok LIVE transcribed in real time (`/tiktok/live/transcribe`)"
               }
             }
           },
@@ -9033,6 +9930,246 @@
               "in": "speech"
             }
           ]
+        }
+      },
+      "LiveTranscriptionSession": {
+        "type": "object",
+        "description": "A real-time transcription session on one TikTok LIVE room.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "starting",
+              "listening",
+              "ended",
+              "failed"
+            ],
+            "description": "`starting`: accepted, not listening yet (a second or two). `listening`: the room is being transcribed. `ended`: over, see `end_reason`. `failed`: could not go on, see `error`."
+          },
+          "end_reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "live_ended",
+              "stopped",
+              "max_duration_reached",
+              "insufficient_credits"
+            ],
+            "description": "Why an `ended` session ended: the LIVE ended, you stopped it, `max_duration_minutes` was reached, or the organization ran out of credits. Null otherwise."
+          },
+          "error": {
+            "type": "object",
+            "nullable": true,
+            "description": "Why a `failed` session failed. Null otherwise.",
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "transcription_unavailable",
+                  "stream_unavailable",
+                  "internal_error"
+                ],
+                "description": "`transcription_unavailable`: the transcription could not go on. `stream_unavailable`: the sound of the LIVE could not be read. `internal_error`: an unexpected error."
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          },
+          "room": {
+            "type": "object",
+            "description": "The room being transcribed.",
+            "properties": {
+              "id": {
+                "type": "string",
+                "example": "7705498471838665494"
+              },
+              "title": {
+                "type": "string",
+                "nullable": true
+              },
+              "url": {
+                "type": "string",
+                "nullable": true,
+                "example": "https://www.tiktok.com/@tiktok/live"
+              },
+              "author": {
+                "type": "object",
+                "properties": {
+                  "unique_id": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "nickname": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          },
+          "language": {
+            "type": "string",
+            "nullable": true,
+            "description": "The `language` given when the session was started, if any."
+          },
+          "include_partials": {
+            "type": "boolean"
+          },
+          "include_speakers": {
+            "type": "boolean"
+          },
+          "max_duration_minutes": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the session started listening."
+          },
+          "ended_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "duration_seconds": {
+            "type": "number",
+            "description": "Seconds of the LIVE transcribed so far."
+          },
+          "segments_count": {
+            "type": "integer",
+            "description": "Final sentences so far: the `seq` of the last one."
+          },
+          "stop_requested": {
+            "type": "boolean",
+            "description": "True once a stop was asked and until the session has ended."
+          }
+        }
+      },
+      "LiveTranscriptSegment": {
+        "type": "object",
+        "description": "A final sentence of a LIVE transcription: it will not change.",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "description": "Number of the sentence in its session, from 1, without gaps.",
+            "example": 57
+          },
+          "start": {
+            "type": "number",
+            "description": "Seconds from the start of the session to the start of the sentence.",
+            "example": 103.29
+          },
+          "end": {
+            "type": "number",
+            "description": "Seconds from the start of the session to the end of the sentence.",
+            "example": 104.88
+          },
+          "text": {
+            "type": "string",
+            "example": "I'm from Gambia."
+          },
+          "language": {
+            "type": "string",
+            "nullable": true,
+            "description": "The language detected for this sentence, as a two-letter code.",
+            "example": "en"
+          },
+          "speaker": {
+            "type": "string",
+            "nullable": true,
+            "description": "Only with `include_speakers`: a label (`A`, `B`...) that tells the voices of the session apart. It does not identify a person, and labels can be assigned anew after an interruption of the stream.",
+            "example": "A"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the sentence started, to within a few seconds (UTC)."
+          }
+        }
+      },
+      "LiveTranscriptionWebhookEvent": {
+        "type": "object",
+        "description": "The JSON body POSTed to the `webhook_url` of a LIVE transcription session. Signed and delivered like every webhook (see `WebhookEvent` for the headers and the signature); `X-VidNavigator-Task-Id` holds the session id.\n\n`tiktok_live_transcribe.segments` carries the final sentences since the previous delivery, in order, at most one delivery every two seconds. `tiktok_live_transcribe.ended` is sent once, when the session is over.\n\nA delivery that fails is tried a second time, then skipped; after five skipped deliveries in a row, no more are sent for this session. Every sentence stays readable with `GET /tiktok/live/transcribe/{session_id}`.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "evt_9f2c1b4e8a7d4c1e9b3a5f6d7c8e9a0b"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "tiktok_live_transcribe.segments",
+              "tiktok_live_transcribe.ended"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "api_version": {
+            "type": "string",
+            "example": "1.0.0"
+          },
+          "data": {
+            "type": "object",
+            "description": "For `segments`: `session_id` and `segments`. For `ended`: `session_id`, `status`, `end_reason`, `error`, `duration_seconds`, `segments_count` and `ended_at`.",
+            "properties": {
+              "session_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "segments": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LiveTranscriptSegment"
+                }
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ended",
+                  "failed"
+                ]
+              },
+              "end_reason": {
+                "type": "string",
+                "nullable": true
+              },
+              "error": {
+                "type": "object",
+                "nullable": true,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                }
+              },
+              "duration_seconds": {
+                "type": "number"
+              },
+              "segments_count": {
+                "type": "integer"
+              },
+              "ended_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
         }
       }
     },

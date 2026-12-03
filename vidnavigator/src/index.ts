@@ -46,6 +46,17 @@ import {
   TikTokLiveRoomResult,
   TikTokLiveRoomResultJSON,
   tiktokLiveRoomResultFromJSON,
+  TikTokLiveTranscriptionRequest,
+  TikTokLiveTranscriptionSession,
+  TikTokLiveTranscriptionSessionJSON,
+  TikTokLiveTranscriptionStartResult,
+  TikTokLiveTranscriptionStartResultJSON,
+  TikTokLiveTranscriptionResult,
+  TikTokLiveTranscriptionResultJSON,
+  tiktokLiveTranscriptionResultFromJSON,
+  TikTokLiveTranscriptionStreamOptions,
+  TikTokLiveTranscriptionEvent,
+  tiktokLiveTranscriptionEventFromJSON,
   TweetStatement,
   WatchResult,
   WatchResultJSON,
@@ -62,16 +73,18 @@ import {
 } from './models';
 import { VidNavigatorError, PaymentRequiredError } from './errors';
 import { buildApiError } from './http';
+import { FetchLike, streamServerSentEvents } from './sse';
 import { Job, JobInfo, JobOperation, PollableTask, PollOptions, RunOptions, SubmitOptions } from './jobs';
 
 export * from './models';
 export * from './errors';
 export * from './webhooks';
 export { Job } from './jobs';
+export type { FetchLike, FetchLikeResponse, FetchLikeReader } from './sse';
 export type { TaskStatus, PollableTask, PollOptions, JobOperation, SubmitOptions, RunOptions, JobInfo } from './jobs';
 
 /** SDK version (keep in sync with package.json) */
-export const SDK_VERSION = '3.4.0';
+export const SDK_VERSION = '3.5.0';
 
 /**
  * A LIVE room usually answers in 1-5 s, up to ~30 s when the API has to open a TikTok page, and two
@@ -84,6 +97,12 @@ export interface SDKConfig {
   apiKey: string;
   baseURL?: string;
   axiosConfig?: AxiosRequestConfig;
+  /**
+   * The `fetch` that reads the LIVE transcription event stream, the one call that does not go
+   * through axios. Default: the global `fetch` (Node.js 18+, browsers). Pass your own to route the
+   * stream through a proxy, or on a runtime without a global `fetch`.
+   */
+  fetch?: FetchLike;
 }
 
 interface ApiSuccessResponse<T> {
@@ -482,6 +501,31 @@ function tweetStatementBody(input: string | TweetStatementInput): Record<string,
   return include_scenes === true ? { ...rest, include_scenes: true } : rest;
 }
 
+/**
+ * A LIVE room is named by exactly one of `room_id`, `username` or `url`. Returns the body to send:
+ * a `room_id` given as a number is sent as a string, and refused when it is past what a JavaScript
+ * number holds (its last digits are already lost).
+ */
+function liveRoomBody<T extends { room_id?: string; username?: string; url?: string }>(payload: T): T {
+  const targets = (['room_id', 'username', 'url'] as const).filter((key) => payload?.[key]);
+  if (targets.length !== 1) {
+    throw new VidNavigatorError('Pass exactly one of room_id, username or url');
+  }
+  const roomId: unknown = payload.room_id;
+  if (typeof roomId !== 'number') return payload;
+  if (!Number.isSafeInteger(roomId)) {
+    throw new VidNavigatorError('room_id has more digits than a JavaScript number holds: pass it as a string');
+  }
+  return { ...payload, room_id: String(roomId) };
+}
+
+function requireSessionId(session_id: string): string {
+  if (!session_id || typeof session_id !== 'string') {
+    throw new VidNavigatorError('session_id is required: the id of a LIVE transcription session');
+  }
+  return encodeURIComponent(session_id);
+}
+
 /** The body of a watch job. A deprecated `detail` is accepted but never sent: the API no longer uses it. */
 function watchBody(input: string | WatchInput): Record<string, unknown> {
   if (typeof input === 'string') return { video_url: input };
@@ -568,6 +612,8 @@ function warnDeprecated(oldName: string, newName: string): void {
 
 export class VidNavigatorClient {
   private client: AxiosInstance;
+  private readonly apiKey: string;
+  private readonly streamFetch?: FetchLike;
 
   /**
    * Speech-to-text transcription of any length (Instagram, TikTok, X, Facebook, Vimeo, ...),
@@ -628,6 +674,8 @@ export class VidNavigatorClient {
     if (!config?.apiKey) {
       throw new Error('An API key is required to use the VidNavigator SDK.');
     }
+    this.apiKey = config.apiKey;
+    this.streamFetch = config.fetch;
 
     this.client = axios.create({
       baseURL: config.baseURL ?? 'https://api.vidnavigator.com/v1',
@@ -977,24 +1025,10 @@ export class VidNavigatorClient {
    * and is not billed. Billing: 1 `residential_request`, 2 with `include_comments`.
    */
   async getTikTokLiveRoom(payload: TikTokLiveRoomRequest): Promise<TikTokLiveRoomResult> {
-    const targets = (['room_id', 'username', 'url'] as const).filter((key) => payload?.[key]);
-    if (targets.length !== 1) {
-      throw new VidNavigatorError('Pass exactly one of room_id, username or url');
-    }
-    let body: TikTokLiveRoomRequest = payload;
-    const roomId: unknown = payload.room_id;
-    if (typeof roomId === 'number') {
-      if (!Number.isSafeInteger(roomId)) {
-        throw new VidNavigatorError(
-          'room_id has more digits than a JavaScript number holds: pass it as a string'
-        );
-      }
-      body = { ...payload, room_id: String(roomId) };
-    }
     const response = await this.request<ApiSuccessResponse<TikTokLiveRoomResultJSON>>(
       'POST',
       '/tiktok/live/room',
-      body,
+      liveRoomBody(payload),
       undefined,
       undefined,
       LIVE_ROOM_TIMEOUT_MS
@@ -1002,6 +1036,175 @@ export class VidNavigatorClient {
     const result = tiktokLiveRoomResultFromJSON(response.data);
     if (response.usage) result.usage = UsageBlock.fromJSON(response.usage);
     return result;
+  }
+  //endregion
+
+  //region --- TikTok LIVE transcription ---
+  /**
+   * Start transcribing what is said in a TikTok LIVE room, as it is said
+   * (`POST /tiktok/live/transcribe`). Name the room by `room_id`, `username` or `url`, exactly one;
+   * it must be on air. Available on Enterprise plans.
+   *
+   * The call answers at once with a session. From then on the room is transcribed until the LIVE
+   * ends, you stop the session ({@link VidNavigatorClient.stopTikTokLiveTranscription}) or
+   * `max_duration_minutes` is reached. Read the sentences as they come with
+   * {@link VidNavigatorClient.streamTikTokLiveTranscriptionEvents}, in pages with
+   * {@link VidNavigatorClient.getTikTokLiveTranscription}, or have them POSTed to a `webhook_url`.
+   *
+   * One session per room: when your organization already transcribes this room, the running
+   * session is returned and no second one is started.
+   *
+   * Throws `LiveEndedError` when the LIVE is not on air, `NotFoundError` (`live_not_found`) when
+   * there is no such room, `AccessDeniedError` when the plan does not include LIVE transcription,
+   * `TooManyActiveSessionsError` when your organization's own limit of rooms at once is reached,
+   * and `SystemOverloadError` when the service cannot take one more room right now (nothing was
+   * started: retry after `retry_after_seconds`).
+   */
+  async startTikTokLiveTranscription(
+    payload: TikTokLiveTranscriptionRequest
+  ): Promise<TikTokLiveTranscriptionStartResult> {
+    const response = await this.request<ApiSuccessResponse<TikTokLiveTranscriptionStartResultJSON>>(
+      'POST',
+      '/tiktok/live/transcribe',
+      liveRoomBody(payload),
+      undefined,
+      undefined,
+      LIVE_ROOM_TIMEOUT_MS
+    );
+    return {
+      session: TikTokLiveTranscriptionSession.fromJSON(response.data.session),
+      events_url: response.data.events_url,
+      check_status_url: response.data.check_status_url,
+    };
+  }
+
+  /**
+   * The LIVE transcription sessions of your organization, newest first (up to 100): the ones in
+   * progress, or with `status: 'all'` the ended and failed ones too.
+   */
+  async listTikTokLiveTranscriptions(query?: {
+    status?: 'active' | 'all';
+  }): Promise<{ sessions: TikTokLiveTranscriptionSession[] }> {
+    const response = await this.request<ApiSuccessResponse<{ sessions?: TikTokLiveTranscriptionSessionJSON[] }>>(
+      'GET',
+      '/tiktok/live/transcribe',
+      undefined,
+      query?.status !== undefined ? { status: query.status } : undefined
+    );
+    return { sessions: (response.data.sessions ?? []).map(TikTokLiveTranscriptionSession.fromJSON) };
+  }
+
+  /**
+   * A session and its final sentences, in order. Read the transcript in pages: pass
+   * `pagination.next_after_seq` of an answer as `after_seq` of the next call to receive only what
+   * was said since. `limit` is 1 to 500, 200 by default.
+   *
+   * A session that does not exist in your organization throws `NotFoundError`
+   * (`session_not_found`).
+   */
+  async getTikTokLiveTranscription(
+    session_id: string,
+    query?: { after_seq?: number; limit?: number }
+  ): Promise<TikTokLiveTranscriptionResult> {
+    const params: Record<string, number> = {};
+    if (query?.after_seq !== undefined) params.after_seq = query.after_seq;
+    if (query?.limit !== undefined) params.limit = query.limit;
+    const response = await this.request<ApiSuccessResponse<TikTokLiveTranscriptionResultJSON>>(
+      'GET',
+      `/tiktok/live/transcribe/${requireSessionId(session_id)}`,
+      undefined,
+      Object.keys(params).length ? params : undefined
+    );
+    return tiktokLiveTranscriptionResultFromJSON(response.data);
+  }
+
+  /**
+   * Stop transcribing a room. The session ends within a few seconds (`status` `'ended'`,
+   * `end_reason` `'stopped'`); until then the answer shows `stop_requested: true`. What was
+   * transcribed stays readable. Stopping a session that is already over changes nothing and
+   * answers its final state.
+   */
+  async stopTikTokLiveTranscription(session_id: string): Promise<{ session: TikTokLiveTranscriptionSession }> {
+    const response = await this.request<ApiSuccessResponse<{ session: TikTokLiveTranscriptionSessionJSON }>>(
+      'DELETE',
+      `/tiktok/live/transcribe/${requireSessionId(session_id)}`
+    );
+    return { session: TikTokLiveTranscriptionSession.fromJSON(response.data.session) };
+  }
+
+  /**
+   * The events of your organization's LIVE transcription sessions, as they happen
+   * (`GET /tiktok/live/transcribe/events`, Server-Sent Events). Read them with `for await`:
+   *
+   * ```ts
+   * for await (const event of vn.streamTikTokLiveTranscriptionEvents({ session_id })) {
+   *   if (event.event === 'final') console.log(event.data.start, event.data.text);
+   * }
+   * ```
+   *
+   * - `started`: the session starts listening.
+   * - `final`: a sentence is complete; `data` is a `TikTokLiveTranscriptSegment`.
+   * - `partial`: the sentence being said changed (sessions started with `include_partials`).
+   * - `ended`: the session is over; `data` has its `status`, `end_reason` and `error`.
+   *
+   * One stream carries every session of the organization. With `session_id` it keeps the events
+   * of one, and finishes by itself after that session's `ended` event. Without `after` the stream
+   * starts with the events to come: pass `after: 0` to also receive what was kept from before,
+   * for instance the `ended` event of a session that is already over.
+   *
+   * The stream has no time limit. When the connection drops, or the server closes it, the SDK
+   * connects again and resumes after the last event received, so no final sentence is lost
+   * (`reconnect: false` turns this off). Leave the loop with `break`, or abort `signal`, to close
+   * the connection. A refusal by the API is thrown by the loop: `AuthenticationError`,
+   * `AccessDeniedError`, `NotFoundError` (`session_not_found`), `RateLimitExceededError`.
+   */
+  async *streamTikTokLiveTranscriptionEvents(
+    options: TikTokLiveTranscriptionStreamOptions = {}
+  ): AsyncGenerator<TikTokLiveTranscriptionEvent, void, undefined> {
+    const { session_id, after } = options;
+    if (after !== undefined && (!Number.isSafeInteger(after) || after < 0)) {
+      throw new VidNavigatorError('after must be an event id: an integer, 0 or more');
+    }
+    const globalFetch = (globalThis as { fetch?: unknown }).fetch;
+    const fetchImpl: FetchLike | undefined =
+      this.streamFetch ??
+      (typeof globalFetch === 'function' ? (url, init) => (globalFetch as FetchLike)(url, init) : undefined);
+    if (!fetchImpl) {
+      throw new VidNavigatorError(
+        'The event stream needs fetch: use Node.js 18 or later, or pass `fetch` in the client configuration'
+      );
+    }
+
+    const base = String(this.client.defaults.baseURL ?? '').replace(/\/+$/, '');
+    const url = (lastEventId: string | undefined): string => {
+      const query: string[] = [];
+      if (session_id) query.push(`session_id=${encodeURIComponent(session_id)}`);
+      // On a reconnection the last id received goes in the query as well as in `Last-Event-ID`.
+      const resumeAfter = lastEventId ?? (after !== undefined ? String(after) : undefined);
+      if (resumeAfter !== undefined) query.push(`after=${encodeURIComponent(resumeAfter)}`);
+      return `${base}/tiktok/live/transcribe/events${query.length ? `?${query.join('&')}` : ''}`;
+    };
+
+    const events = streamServerSentEvents({
+      fetch: fetchImpl,
+      url,
+      headers: { 'X-API-Key': this.apiKey, 'User-Agent': `vidnavigator-js/${SDK_VERSION}` },
+      reconnect: options.reconnect !== false,
+      signal: options.signal,
+    });
+    for await (const sent of events) {
+      let json: unknown;
+      try {
+        json = JSON.parse(sent.data);
+      } catch {
+        continue;
+      }
+      const id = sent.id !== null && /^\d+$/.test(sent.id) ? Number(sent.id) : null;
+      const event = tiktokLiveTranscriptionEventFromJSON(sent.event, id, json);
+      if (!event) continue;
+      yield event;
+      if (session_id && event.event === 'ended' && event.session_id === session_id) return;
+    }
   }
   //endregion
 

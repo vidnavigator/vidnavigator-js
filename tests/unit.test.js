@@ -598,6 +598,7 @@ const USAGE_DATA_JSON = {
     scene_analysis_hour: { used: 0.25, unit: 'hours' },
     transcription_hour: { used: 0.5, unit: 'hours' },
     watch_hour: { used: 1.25, unit: 'hours' },
+    live_transcription_hour: { used: 2.5, unit: 'hours' },
     frame_analysis: { used: 120, unit: 'frames' },
   },
   channels_indexed: { used: 0, limit: 10, remaining: 10, percentage: 0 },
@@ -612,6 +613,9 @@ const USAGE_DATA_JSON = {
   const ud = sdk.UsageData.fromJSON(USAGE_DATA_JSON);
   assert(ud.usage.watchHour instanceof sdk.ActivityCount && ud.usage.watchHour.used === 1.25 && ud.usage.watchHour.unit === 'hours', 'UsageData.usage.watchHour');
   assert(ud.usage.frameAnalysis instanceof sdk.ActivityCount && ud.usage.frameAnalysis.used === 120 && ud.usage.frameAnalysis.unit === 'frames', 'UsageData.usage.frameAnalysis');
+  assert(ud.usage.liveTranscriptionHour instanceof sdk.ActivityCount && ud.usage.liveTranscriptionHour.used === 2.5 && ud.usage.liveTranscriptionHour.unit === 'hours', 'UsageData.usage.liveTranscriptionHour');
+  const { live_transcription_hour: _noLive, ...usageWithoutLive } = USAGE_DATA_JSON.usage;
+  assert(sdk.UsageData.fromJSON({ ...USAGE_DATA_JSON, usage: usageWithoutLive }).usage.liveTranscriptionHour === undefined, 'UsageData.usage.liveTranscriptionHour absent stays undefined');
   assert(ud.usage.sceneAnalysisHour instanceof sdk.ActivityCount && ud.usage.sceneAnalysisHour.used === 0.25 && ud.usage.sceneAnalysisHour.unit === 'hours', 'UsageData.usage.sceneAnalysisHour');
   assert(ud.usage.transcriptionHour.used === 0.5 && ud.usage.standardRequest.used === 3, 'UsageData.usage keeps the other counters');
   assert(ud.usagePeriod.start instanceof Date && ud.usagePeriod.start.toISOString() === '2026-11-01T00:00:00.000Z', 'UsageData.usagePeriod.start is a Date');
@@ -694,6 +698,8 @@ const USAGE_DATA_JSON = {
     ['InsufficientCreditsError', sdk.InsufficientCreditsError],
     ['TooManyActiveJobsError', sdk.TooManyActiveJobsError],
     ['ScenesNotAvailableError', sdk.ScenesNotAvailableError],
+    ['LiveEndedError', sdk.LiveEndedError],
+    ['TooManyActiveSessionsError', sdk.TooManyActiveSessionsError],
     ['TaskTimeoutError', sdk.TaskTimeoutError],
     ['WebhookSignatureError', sdk.WebhookSignatureError],
   ];
@@ -708,6 +714,7 @@ const USAGE_DATA_JSON = {
   assert(new sdk.InsufficientCreditsError('m') instanceof sdk.PaymentRequiredError, 'InsufficientCreditsError extends PaymentRequiredError');
   assert(new sdk.StorageQuotaExceededError('m') instanceof sdk.PaymentRequiredError, 'StorageQuotaExceededError extends PaymentRequiredError');
   assert(new sdk.TooManyActiveJobsError('m') instanceof sdk.RateLimitExceededError, 'TooManyActiveJobsError extends RateLimitExceededError');
+  assert(!(new sdk.TooManyActiveSessionsError('m') instanceof sdk.RateLimitExceededError), 'TooManyActiveSessionsError is not a RateLimitExceededError');
   const sna = new sdk.ScenesNotAvailableError('msg', 409, 'scenes_not_available', 'No scenes yet', null, 'failed', { error: 'frames_not_available', message: 'No picture' });
   assert(sna.scenes_status === 'failed' && sna.scenes_error.error === 'frames_not_available', 'ScenesNotAvailableError.scenes_status / scenes_error');
   const tte = new sdk.TaskTimeoutError('msg', 'task-9');
@@ -727,6 +734,8 @@ const USAGE_DATA_JSON = {
     'submitTikTokProfileScrape', 'getTikTokProfileScrape',
     'submitTikTokSearch', 'getTikTokSearch',
     'submitTikTokLiveSearch', 'getTikTokLiveSearch', 'getTikTokLiveRoom',
+    'startTikTokLiveTranscription', 'listTikTokLiveTranscriptions', 'getTikTokLiveTranscription',
+    'stopTikTokLiveTranscription', 'streamTikTokLiveTranscriptionEvents',
     'getTranscript', 'searchYouTube',
     'searchVideos', 'searchFiles',
     'getUsage', 'healthCheck',
@@ -823,6 +832,35 @@ const USAGE_DATA_JSON = {
   const tweetEvent = sdk.constructWebhookEvent(tweetBody, `t=${t},v1=${sign(tweetBody)}`, secret, opts);
   assert(tweetEvent.type === 'tweet_statement.completed' && tweetEvent.data.job_type === 'tweet_statement', 'constructWebhookEvent parses a tweet_statement.completed event');
   assert(sdk.TweetStatement.fromJSON(tweetEvent.data.result).frames_analyzed === 23, 'a tweet event result parses with TweetStatement.fromJSON, frames_analyzed included');
+  // The webhook of a LIVE transcription session: two events of their own, signed the same way.
+  const segmentsBody = JSON.stringify({
+    id: 'evt_4',
+    type: 'tiktok_live_transcribe.segments',
+    created_at: '2026-12-03T11:20:05.000Z',
+    api_version: '1.0.0',
+    data: {
+      session_id: '3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55',
+      segments: [{ seq: 57, start: 103.29, end: 104.88, text: "I'm from Gambia.", language: 'en', speaker: 'A', timestamp: '2026-12-03T11:20:03.290Z' }],
+    },
+  });
+  const segmentsEvent = sdk.constructWebhookEvent(segmentsBody, `t=${t},v1=${sign(segmentsBody)}`, secret, opts);
+  assert(segmentsEvent.type === 'tiktok_live_transcribe.segments' && segmentsEvent.data.session_id === '3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55', 'constructWebhookEvent parses a tiktok_live_transcribe.segments event');
+  const hookSegment = sdk.TikTokLiveTranscriptSegment.fromJSON(segmentsEvent.data.segments[0]);
+  assert(hookSegment.seq === 57 && hookSegment.speaker === 'A' && hookSegment.timestamp.toISOString() === '2026-12-03T11:20:03.290Z', 'a LIVE webhook sentence parses with TikTokLiveTranscriptSegment.fromJSON');
+  const endedBody = JSON.stringify({
+    id: 'evt_5',
+    type: 'tiktok_live_transcribe.ended',
+    created_at: '2026-12-03T12:00:00.000Z',
+    api_version: '1.0.0',
+    data: {
+      session_id: '3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55', status: 'ended', end_reason: 'live_ended', error: null,
+      duration_seconds: 2401.5, segments_count: 612, ended_at: '2026-12-03T12:00:00.000Z',
+    },
+  });
+  const endedEvent = sdk.constructWebhookEvent(endedBody, `t=${t},v1=${sign(endedBody)}`, secret, opts);
+  assert(endedEvent.type === 'tiktok_live_transcribe.ended' && endedEvent.data.end_reason === 'live_ended' && endedEvent.data.segments_count === 612, 'constructWebhookEvent parses a tiktok_live_transcribe.ended event');
+  assert(sdk.verifyWebhookSignature(endedBody, `t=${t},v1=${sign(segmentsBody)}`, secret, opts) === false, 'a LIVE webhook event signed for another body is rejected');
+
   try {
     sdk.constructWebhookEvent(body, header, 'wrong-secret', opts);
     fail('constructWebhookEvent throws on bad signature');
@@ -2207,6 +2245,553 @@ async function runLiveRoomTests() {
   assert(seen[0] === 120000 && seen[1] === 300000 && seen[2] === undefined, `LIVE room timeout raised, never lowered (${seen})`);
 }
 
+// --- TikTok LIVE transcription ---
+const LIVE_SESSION_ID = '3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55';
+const OTHER_LIVE_SESSION_ID = '9b2e4d7a-1c3f-4e5a-8b6d-2f1a0c9e8d7b';
+// A real room id: 19 digits, more than a JavaScript number holds.
+const LIVE_ROOM_ID = '7705498471838665494';
+
+function liveSessionJSON(overrides = {}) {
+  return {
+    id: LIVE_SESSION_ID, status: 'listening', end_reason: null, error: null,
+    room: { id: LIVE_ROOM_ID, title: 'Night stream', url: 'https://www.tiktok.com/@streamer/live', author: { unique_id: 'streamer', nickname: 'The Streamer' } },
+    language: null, include_partials: true, include_speakers: true, max_duration_minutes: 60,
+    created_at: '2026-12-03T11:18:20.000Z', started_at: '2026-12-03T11:18:21.500Z', ended_at: null,
+    duration_seconds: 103.3, segments_count: 57, stop_requested: false,
+    ...overrides,
+  };
+}
+
+function liveSegmentJSON(seq, text, overrides = {}) {
+  return { seq, start: seq * 6 - 4.5, end: seq * 6, text, language: 'en', speaker: 'A', timestamp: '2026-12-03T11:20:03.290Z', ...overrides };
+}
+
+async function runLiveTranscriptionTests() {
+  assert(String(Number(LIVE_ROOM_ID)) !== LIVE_ROOM_ID, 'the test room id does not survive a JavaScript number');
+
+  const client = new sdk.VidNavigatorClient({ apiKey: 'test-key', axiosConfig: { timeout: 30000 } });
+  const calls = [];
+  let reply = null;
+  client.request = async (method, url, data, params, extraHeaders, minTimeoutMs) => {
+    calls.push({ method, url, data, params, minTimeoutMs });
+    return reply;
+  };
+
+  // Start
+  const startData = {
+    session: liveSessionJSON({ status: 'starting', started_at: null, duration_seconds: 0, segments_count: 0 }),
+    events_url: `/v1/tiktok/live/transcribe/events?session_id=${LIVE_SESSION_ID}`,
+    check_status_url: `/v1/tiktok/live/transcribe/${LIVE_SESSION_ID}`,
+  };
+  reply = { status: 'success', data: startData };
+  const request = {
+    room_id: LIVE_ROOM_ID, language: 'en', max_duration_minutes: 90, include_partials: true,
+    include_speakers: true, webhook_url: 'https://example.com/hooks/vidnavigator',
+  };
+  const started = await client.startTikTokLiveTranscription(request);
+  let call = calls.pop();
+  assert(call.method === 'POST' && call.url === '/tiktok/live/transcribe', 'startTikTokLiveTranscription posts /tiktok/live/transcribe');
+  assert(JSON.stringify(call.data) === JSON.stringify(request), 'startTikTokLiveTranscription passes the request through');
+  assert(call.data.room_id === LIVE_ROOM_ID && typeof call.data.room_id === 'string', 'startTikTokLiveTranscription sends room_id as the string it was given');
+  assert(call.minTimeoutMs === 120000, 'startTikTokLiveTranscription asks for a 120 s minimum timeout');
+  assert(started.session instanceof sdk.TikTokLiveTranscriptionSession && started.session.id === LIVE_SESSION_ID, 'start result: session parsed');
+  assert(started.session.status === 'starting' && started.session.isActive === true, 'session.status / isActive while starting');
+  assert(started.session.started_at === null && started.session.ended_at === null && started.session.end_reason === null && started.session.error === null, 'session: nulls of a session that just started');
+  assert(started.session.created_at instanceof Date && started.session.created_at.toISOString() === '2026-12-03T11:18:20.000Z', 'session.created_at is a Date');
+  assert(typeof started.session.room.id === 'string' && started.session.room.id === LIVE_ROOM_ID, 'session.room.id stays the string the API sent, digit for digit');
+  assert(started.session.room.author.unique_id === 'streamer' && started.session.room.url.endsWith('/@streamer/live'), 'session.room author / url');
+  assert(started.session.include_partials === true && started.session.include_speakers === true && started.session.max_duration_minutes === 60, 'session options');
+  assert(started.events_url === startData.events_url && started.check_status_url === startData.check_status_url, 'start result: events_url / check_status_url');
+
+  await client.startTikTokLiveTranscription({ username: '@streamer' });
+  assert(JSON.stringify(calls.pop().data) === '{"username":"@streamer"}', 'startTikTokLiveTranscription by username sends nothing else');
+  await client.startTikTokLiveTranscription({ url: 'https://www.tiktok.com/@streamer/live', include_partials: false });
+  assert(calls.pop().data.url === 'https://www.tiktok.com/@streamer/live', 'startTikTokLiveTranscription by url');
+
+  for (const bad of [{}, { room_id: '1', username: 'a' }, { username: 'a', url: 'https://www.tiktok.com/@a/live' }, { language: 'en' }]) {
+    const err = await client.startTikTokLiveTranscription(bad).catch((e) => e);
+    assert(err instanceof sdk.VidNavigatorError && err.message.includes('exactly one'), `startTikTokLiveTranscription refuses ${JSON.stringify(bad)}`);
+  }
+  const unsafe = await client.startTikTokLiveTranscription({ room_id: 7705498471838665494 }).catch((e) => e);
+  assert(unsafe instanceof sdk.VidNavigatorError && unsafe.message.includes('string'), 'startTikTokLiveTranscription refuses a room_id number past 2^53');
+  assert(calls.length === 0, 'refused start calls never reach the API');
+  await client.startTikTokLiveTranscription({ room_id: 123 });
+  assert(calls.pop().data.room_id === '123', 'startTikTokLiveTranscription sends a small numeric room_id as a string');
+
+  // List
+  reply = { status: 'success', data: { sessions: [liveSessionJSON(), liveSessionJSON({ id: OTHER_LIVE_SESSION_ID, status: 'ended', end_reason: 'live_ended', ended_at: '2026-12-03T12:00:00.000Z' })] } };
+  const active = await client.listTikTokLiveTranscriptions();
+  call = calls.pop();
+  assert(call.method === 'GET' && call.url === '/tiktok/live/transcribe' && call.params === undefined && call.data === undefined, 'listTikTokLiveTranscriptions gets /tiktok/live/transcribe, no query by default');
+  assert(active.sessions.length === 2 && active.sessions.every((s) => s instanceof sdk.TikTokLiveTranscriptionSession), 'listTikTokLiveTranscriptions parses the sessions');
+  assert(active.sessions[1].status === 'ended' && !active.sessions[1].isActive && active.sessions[1].end_reason === 'live_ended' && active.sessions[1].ended_at.toISOString() === '2026-12-03T12:00:00.000Z', 'an ended session: end_reason / ended_at / isActive');
+  await client.listTikTokLiveTranscriptions({ status: 'all' });
+  assert(calls.pop().params.status === 'all', 'listTikTokLiveTranscriptions passes status');
+  reply = { status: 'success', data: { sessions: [] } };
+  assert((await client.listTikTokLiveTranscriptions({ status: 'active' })).sessions.length === 0 && calls.pop().params.status === 'active', 'listTikTokLiveTranscriptions with no session');
+
+  // Get
+  reply = {
+    status: 'success',
+    data: {
+      session: liveSessionJSON(),
+      segments: [liveSegmentJSON(56, 'Where are you from?', { speaker: 'B' }), liveSegmentJSON(57, "I'm from Gambia.", { language: null, speaker: undefined, timestamp: null })],
+      partial: { text: 'And how', start: 343.1 },
+      pagination: { after_seq: 55, next_after_seq: 57, has_more: false },
+    },
+  };
+  const page = await client.getTikTokLiveTranscription(LIVE_SESSION_ID, { after_seq: 55, limit: 2 });
+  call = calls.pop();
+  assert(call.method === 'GET' && call.url === `/tiktok/live/transcribe/${LIVE_SESSION_ID}`, 'getTikTokLiveTranscription gets /tiktok/live/transcribe/{session_id}');
+  assert(call.params.after_seq === 55 && call.params.limit === 2, 'getTikTokLiveTranscription passes after_seq / limit');
+  assert(page.session instanceof sdk.TikTokLiveTranscriptionSession && page.session.segments_count === 57 && page.session.duration_seconds === 103.3, 'get result: session');
+  assert(page.segments.length === 2 && page.segments.every((s) => s instanceof sdk.TikTokLiveTranscriptSegment), 'get result: segments parsed');
+  assert(page.segments[0].seq === 56 && page.segments[0].start === 331.5 && page.segments[0].end === 336 && page.segments[0].text === 'Where are you from?' && page.segments[0].speaker === 'B', 'segment fields');
+  assert(page.segments[0].timestamp instanceof Date && page.segments[0].timestamp.toISOString() === '2026-12-03T11:20:03.290Z', 'segment.timestamp is a Date');
+  assert(page.segments[1].language === null && page.segments[1].speaker === null && page.segments[1].timestamp === null, 'segment without language / speaker / timestamp');
+  assert(page.partial.text === 'And how' && page.partial.start === 343.1, 'get result: partial');
+  assert(page.pagination.after_seq === 55 && page.pagination.next_after_seq === 57 && page.pagination.has_more === false, 'get result: pagination');
+
+  reply = { status: 'success', data: { session: liveSessionJSON({ include_partials: false }), segments: [], partial: null, pagination: { after_seq: 57, next_after_seq: 57, has_more: false } } };
+  const empty = await client.getTikTokLiveTranscription(LIVE_SESSION_ID, { after_seq: 0 });
+  call = calls.pop();
+  assert(call.params.after_seq === 0 && !('limit' in call.params), 'getTikTokLiveTranscription sends after_seq 0, and no limit when none is given');
+  assert(empty.segments.length === 0 && empty.partial === null, 'get result with nothing new');
+  await client.getTikTokLiveTranscription(LIVE_SESSION_ID);
+  assert(calls.pop().params === undefined, 'getTikTokLiveTranscription without query');
+  await client.getTikTokLiveTranscription('a/b?c');
+  assert(calls.pop().url === '/tiktok/live/transcribe/a%2Fb%3Fc', 'getTikTokLiveTranscription encodes the session id in the path');
+
+  // Stop
+  reply = { status: 'success', data: { session: liveSessionJSON({ stop_requested: true }) } };
+  const stopping = await client.stopTikTokLiveTranscription(LIVE_SESSION_ID);
+  call = calls.pop();
+  assert(call.method === 'DELETE' && call.url === `/tiktok/live/transcribe/${LIVE_SESSION_ID}` && call.data === undefined, 'stopTikTokLiveTranscription deletes /tiktok/live/transcribe/{session_id}');
+  assert(stopping.session instanceof sdk.TikTokLiveTranscriptionSession && stopping.session.stop_requested === true && stopping.session.isActive, 'stop result: stop_requested until the session has ended');
+  reply = { status: 'success', data: { session: liveSessionJSON({ status: 'ended', end_reason: 'stopped', ended_at: '2026-12-03T11:20:10.000Z' }) } };
+  const stopped = await client.stopTikTokLiveTranscription(LIVE_SESSION_ID);
+  assert(stopped.session.status === 'ended' && stopped.session.end_reason === 'stopped' && stopped.session.stop_requested === false, 'stop result of a session already over');
+
+  calls.length = 0;
+  for (const [label, attempt] of [
+    ['getTikTokLiveTranscription', () => client.getTikTokLiveTranscription('')],
+    ['getTikTokLiveTranscription (undefined)', () => client.getTikTokLiveTranscription(undefined)],
+    ['stopTikTokLiveTranscription', () => client.stopTikTokLiveTranscription('')],
+  ]) {
+    const err = await attempt().catch((e) => e);
+    assert(err instanceof sdk.VidNavigatorError && err.message.includes('session_id'), `${label} refuses an empty session id`);
+  }
+  assert(calls.length === 0, 'calls without a session id never reach the API');
+
+  // A failed session, and the defaults of fields a server would not send.
+  const failed = sdk.TikTokLiveTranscriptionSession.fromJSON(liveSessionJSON({ status: 'failed', error: { code: 'stream_unavailable', message: 'The sound of the LIVE could not be read.' } }));
+  assert(failed.status === 'failed' && !failed.isActive && failed.error.code === 'stream_unavailable', 'a failed session carries its error');
+  const bare = sdk.TikTokLiveTranscriptionSession.fromJSON({ id: 's', status: 'listening' });
+  assert(bare.segments_count === 0 && bare.duration_seconds === 0 && bare.stop_requested === false && bare.language === null && bare.created_at === null && JSON.stringify(bare.room) === '{}', 'session defaults');
+
+  // 201 (started) and 200 (already running) are both a success, through the real request path.
+  const real = new sdk.VidNavigatorClient({ apiKey: 'k' });
+  const http = makeHttpStub(real);
+  http.on('POST /tiktok/live/transcribe', [201, { status: 'success', data: startData }], [200, { status: 'success', data: { ...startData, session: liveSessionJSON() } }]);
+  const first = await real.startTikTokLiveTranscription({ room_id: LIVE_ROOM_ID });
+  const again = await real.startTikTokLiveTranscription({ room_id: LIVE_ROOM_ID });
+  assert(first.session.id === LIVE_SESSION_ID && first.session.status === 'starting', 'startTikTokLiveTranscription: a 201 is the session started');
+  assert(again.session.id === first.session.id && again.session.status === 'listening', 'startTikTokLiveTranscription: a 200 is the running session, the same id');
+  assert(http.calls.length === 2 && http.calls[0].timeout === undefined, 'start without an axios timeout sets none');
+  http.on('DELETE /tiktok/live/transcribe/' + LIVE_SESSION_ID, [200, { status: 'success', data: { session: liveSessionJSON({ stop_requested: true }) } }]);
+  assert((await real.stopTikTokLiveTranscription(LIVE_SESSION_ID)).session.stop_requested === true && http.last().method === 'DELETE', 'stopTikTokLiveTranscription through the real request path');
+}
+
+async function runLiveTranscriptionErrorTests() {
+  const client = new sdk.VidNavigatorClient({ apiKey: 'test-key' });
+  const http = makeHttpStub(client);
+  const error = (code, message, extra = {}) => ({ status: 'error', error: code, error_code: code, message, ...extra });
+  const START = 'POST /tiktok/live/transcribe';
+  const ONE = `/tiktok/live/transcribe/${LIVE_SESSION_ID}`;
+  const start = () => client.startTikTokLiveTranscription({ room_id: LIVE_ROOM_ID });
+  const cases = [
+    ['start 409 live_ended', START, start, 409, error('live_ended', 'This TikTok LIVE is not on air'), sdk.LiveEndedError],
+    ['start 429 too_many_active_sessions', START, start, 429, error('too_many_active_sessions', 'Your organization already transcribes 5 LIVE rooms at once'), sdk.TooManyActiveSessionsError],
+    ['start 429 rate_limit_exceeded', START, start, 429, error('rate_limit_exceeded', 'Too many requests'), sdk.RateLimitExceededError],
+    ['start 503 system_overload', START, start, 503, error('system_overload', 'LIVE transcription is at full capacity right now', { retry_after_seconds: 60 }), sdk.SystemOverloadError],
+    ['start 503 service_unavailable', START, start, 503, error('service_unavailable', 'Temporarily unavailable'), sdk.SystemOverloadError],
+    ['start 404 live_not_found', START, start, 404, error('live_not_found', 'No TikTok LIVE room found'), sdk.NotFoundError],
+    ['start 403 access_denied', START, start, 403, error('access_denied', 'TikTok LIVE transcription is available on Enterprise plans'), sdk.AccessDeniedError],
+    ['start 502 live_room_unavailable', START, start, 502, error('live_room_unavailable', 'TikTok did not serve this LIVE room'), sdk.ServerError],
+    ['start 402 insufficient_credits', START, start, 402, error('insufficient_credits', 'Insufficient credits'), sdk.InsufficientCreditsError],
+    ['start 400 invalid_parameter', START, start, 400, error('invalid_parameter', 'Provide exactly one of room_id, username or url'), sdk.BadRequestError],
+    ['start 400 request_body_required', START, start, 400, error('request_body_required', 'Please provide room_id, username or url'), sdk.BadRequestError],
+    ['start 401', START, start, 401, error('invalid_api_key', 'Invalid API key'), sdk.AuthenticationError],
+    ['get 404 session_not_found', `GET ${ONE}`, () => client.getTikTokLiveTranscription(LIVE_SESSION_ID), 404, error('session_not_found', 'No LIVE transcription session with this id'), sdk.NotFoundError],
+    ['get 400 invalid_parameter', `GET ${ONE}`, () => client.getTikTokLiveTranscription(LIVE_SESSION_ID, { limit: 9999 }), 400, error('invalid_parameter', 'limit must be an integer from 1 to 500'), sdk.BadRequestError],
+    ['get 403 access_denied', `GET ${ONE}`, () => client.getTikTokLiveTranscription(LIVE_SESSION_ID), 403, error('access_denied', 'Available on Enterprise plans'), sdk.AccessDeniedError],
+    ['stop 404 session_not_found', `DELETE ${ONE}`, () => client.stopTikTokLiveTranscription(LIVE_SESSION_ID), 404, error('session_not_found', 'No LIVE transcription session with this id'), sdk.NotFoundError],
+    ['stop 429 rate_limit_exceeded', `DELETE ${ONE}`, () => client.stopTikTokLiveTranscription(LIVE_SESSION_ID), 429, error('rate_limit_exceeded', 'Too many requests'), sdk.RateLimitExceededError],
+    ['list 403 access_denied', 'GET /tiktok/live/transcribe', () => client.listTikTokLiveTranscriptions(), 403, error('access_denied', 'Available on Enterprise plans'), sdk.AccessDeniedError],
+    ['list 400 invalid_parameter', 'GET /tiktok/live/transcribe', () => client.listTikTokLiveTranscriptions({ status: 'nope' }), 400, error('invalid_parameter', 'status must be "active" or "all"'), sdk.BadRequestError],
+  ];
+  const thrown = {};
+  for (const [label, route, call, status, body, Cls] of cases) {
+    http.on(route, [status, body]);
+    const e = await call().then(() => null, (err) => err);
+    thrown[label] = e;
+    assert(e instanceof Cls && e.name === Cls.name, `${label} throws ${Cls.name}`, e && `${e.name}: ${e.message}`);
+    if (e) {
+      assert(e.status_code === status && e.error_code === body.error, `${label} error carries status_code / error_code`);
+      assert(e.message.includes(body.message) && e.error_message === body.message, `${label} error message is the API's`);
+    }
+  }
+  const tooMany = thrown['start 429 too_many_active_sessions'];
+  assert(!(tooMany instanceof sdk.RateLimitExceededError) && !(tooMany instanceof sdk.TooManyActiveJobsError), 'too_many_active_sessions is not a rate limit: not a RateLimitExceededError');
+  assert(!(thrown['start 429 rate_limit_exceeded'] instanceof sdk.TooManyActiveSessionsError), 'a plain 429 on start is not TooManyActiveSessionsError');
+  assert(thrown['start 503 system_overload'].retry_after_seconds === 60, 'system_overload on start carries retry_after_seconds');
+  assert(thrown['start 503 service_unavailable'].retry_after_seconds === undefined, 'service_unavailable has no retry_after_seconds');
+  assert(!(thrown['start 409 live_ended'] instanceof sdk.ScenesNotAvailableError), 'live_ended is not ScenesNotAvailableError');
+  assert(thrown['start 404 live_not_found'].error_code === 'live_not_found' && thrown['get 404 session_not_found'].error_code === 'session_not_found', 'the two 404 are told apart by error_code');
+}
+
+const sseEncoder = new TextEncoder();
+
+/** One Server-Sent Event as the API writes it: an `id` line when it has one, `event`, one `data` line. */
+function sseEvent(event, data, id) {
+  return `${id !== undefined ? `id: ${id}\n` : ''}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+}
+
+/**
+ * A fake `fetch` for the event stream. Each call takes the next scripted connection:
+ * `{ chunks, end }` answers 200 with these chunks (strings or bytes) and then closes (`close`, the
+ * default), breaks (`error`) or stays open and silent (`hang`); `{ status, body }` answers an HTTP
+ * error; `{ fail }` rejects like a network failure. The responses are real `Response` objects.
+ */
+function makeStreamFetch(connections) {
+  const calls = [];
+  const fetchStub = async (url, init) => {
+    const plan = connections[calls.length];
+    const call = { url, init, headers: init && init.headers, cancelled: false };
+    calls.push(call);
+    // More connections than the test planned: refuse, so that a reconnection loop cannot spin.
+    if (!plan) return new Response(JSON.stringify({ status: 'error', error: 'unplanned_connection', message: 'unplanned' }), { status: 400 });
+    if (plan.fail) throw plan.fail;
+    if (plan.status === 204) return new Response(null, { status: 204 });
+    if (plan.status) return new Response(plan.body === undefined ? 'Bad Gateway' : JSON.stringify(plan.body), { status: plan.status });
+    const chunks = plan.chunks || [];
+    let next = 0;
+    const body = new ReadableStream({
+      async pull(controller) {
+        if (next < chunks.length) {
+          if (plan.delayMs) await new Promise((resolve) => setTimeout(resolve, plan.delayMs));
+          const chunk = chunks[next++];
+          controller.enqueue(typeof chunk === 'string' ? sseEncoder.encode(chunk) : chunk);
+        } else if (plan.end === 'error') {
+          controller.error(new TypeError('terminated'));
+        } else if (plan.end === 'hang') {
+          await new Promise(() => {});
+        } else {
+          controller.close();
+        }
+      },
+      cancel() { call.cancelled = true; },
+    }, { highWaterMark: 0 });
+    return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+  return { fetch: fetchStub, calls };
+}
+
+async function collectEvents(iterable) {
+  const events = [];
+  for await (const event of iterable) events.push(event);
+  return events;
+}
+
+/** A client whose event stream reads the scripted connections. */
+function makeStreamClient(connections, config = {}) {
+  const stub = makeStreamFetch(connections);
+  const client = new sdk.VidNavigatorClient({ apiKey: 'test-key', fetch: stub.fetch, ...config });
+  return { client, calls: stub.calls };
+}
+
+async function runLiveEventStreamTests() {
+  const S1 = LIVE_SESSION_ID;
+  const S2 = OTHER_LIVE_SESSION_ID;
+  const EVENTS_URL = 'https://api.vidnavigator.com/v1/tiktok/live/transcribe/events';
+  const startedData = { session_id: S1, status: 'listening', started_at: '2026-12-03T11:18:21.500Z' };
+  const endedData = { session_id: S1, status: 'ended', end_reason: 'stopped', error: null, duration_seconds: 18.2, segments_count: 3, ended_at: '2026-12-03T11:18:40.000Z' };
+  const finalData = (seq, text, sessionId = S1) => ({ session_id: sessionId, ...liveSegmentJSON(seq, text) });
+  const spoken = 'Bonjour à tous, ça va ? 🎤 مرحبا';
+
+  // --- Parsing: everything a stream can hold, read in one piece ---
+  const everything =
+    'retry: 3000\n\n' +
+    ': keep-alive\n\n' +
+    sseEvent('started', startedData, 41) +
+    sseEvent('final', finalData(1, spoken), 42) +
+    sseEvent('partial', { session_id: S1, text: 'And now', start: 7.5 }) +
+    // One JSON object over two data lines, with CRLF line ends.
+    `id: 43\r\nevent: final\r\ndata: {"session_id":"${S1}","seq":2,"start":7.5,\r\ndata: "end":12,"text":"Two lines.","language":"en","timestamp":null}\r\n\r\n` +
+    // CR alone as a line end, and no space after the colons.
+    `id:44\revent:final\rdata:${JSON.stringify(finalData(3, 'Third.'))}\r\r` +
+    ': keep-alive\n\n' +
+    sseEvent('some_future_event', { session_id: S1, anything: true }, 45) +
+    'id: 46\nevent: final\ndata: {not json\n\n' +
+    `data: ${JSON.stringify({ session_id: S1 })}\n\n` +
+    sseEvent('final', { seq: 9, text: 'No session.' }, 47) +
+    sseEvent('ended', endedData, 48) +
+    // Cut before its blank line: an event that is not complete is never delivered.
+    `id: 49\nevent: final\ndata: ${JSON.stringify(finalData(4, 'Cut.'))}\n`;
+  const allBytes = sseEncoder.encode(everything);
+
+  const whole = makeStreamClient([{ chunks: [allBytes] }]);
+  const events = await collectEvents(whole.client.streamTikTokLiveTranscriptionEvents({ reconnect: false }));
+  assert(events.map((e) => e.event).join(',') === 'started,final,partial,final,final,ended', `stream yields the known, complete events in order (${events.map((e) => e.event)})`);
+  assert(events.map((e) => e.id).join(',') === '41,42,,43,44,48', 'event ids are numbers; a partial has none');
+  assert(events.every((e) => e.session_id === S1), 'every event carries session_id');
+  assert(typeof events[0].id === 'number' && events[2].id === null, 'event.id is a number, or null on a partial');
+  assert(events[0].data.status === 'listening' && events[0].data.started_at instanceof Date && events[0].data.started_at.toISOString() === '2026-12-03T11:18:21.500Z', 'started event data');
+  assert(events[1].data instanceof sdk.TikTokLiveTranscriptSegment && events[1].data.seq === 1 && events[1].data.text === spoken, 'final event carries a TikTokLiveTranscriptSegment, text intact');
+  assert(events[1].data.speaker === 'A' && events[1].data.language === 'en' && events[1].data.start === 1.5 && events[1].data.end === 6 && events[1].data.timestamp instanceof Date, 'final segment fields');
+  assert(!('session_id' in events[1].data), 'the segment of a final event has no session_id of its own');
+  assert(events[2].data.text === 'And now' && events[2].data.start === 7.5, 'partial event data');
+  assert(events[3].data.seq === 2 && events[3].data.text === 'Two lines.' && events[3].data.end === 12 && events[3].data.timestamp === null, 'data over several lines is joined (CRLF line ends)');
+  assert(events[4].data.seq === 3 && events[4].data.text === 'Third.', 'CR line ends, no space after the colon');
+  assert(events[5].data.status === 'ended' && events[5].data.end_reason === 'stopped' && events[5].data.error === null && events[5].data.duration_seconds === 18.2 && events[5].data.segments_count === 3 && events[5].data.ended_at.toISOString() === '2026-12-03T11:18:40.000Z', 'ended event data');
+  assert(whole.calls.length === 1, 'reconnect: false reads one connection');
+
+  // The request.
+  const sent = whole.calls[0];
+  assert(sent.url === EVENTS_URL, `stream connects to the events endpoint, no query by default (${sent.url})`);
+  assert(sent.init.method === 'GET' && sent.headers.Accept === 'text/event-stream', 'stream sends GET with Accept: text/event-stream');
+  assert(sent.headers['X-API-Key'] === 'test-key' && sent.headers['User-Agent'] === `vidnavigator-js/${sdk.SDK_VERSION}`, 'stream sends the API key and the SDK user agent');
+  assert(!('Last-Event-ID' in sent.headers), 'the first connection has no Last-Event-ID');
+  assert(sent.init.signal instanceof AbortSignal, 'the connection can be aborted');
+
+  // --- Chunks cut anywhere give the same events ---
+  const snapshot = JSON.stringify(events);
+  const byteByByte = makeStreamClient([{ chunks: Array.from(allBytes, (byte) => Uint8Array.of(byte)) }]);
+  assert(JSON.stringify(await collectEvents(byteByByte.client.streamTikTokLiveTranscriptionEvents({ reconnect: false }))) === snapshot, 'one byte per chunk: the same events');
+  const cutAt = (index) => [allBytes.slice(0, index), allBytes.slice(index)];
+  const indexOfBytes = (needle) => {
+    const bytes = sseEncoder.encode(needle);
+    for (let i = 0; i + bytes.length <= allBytes.length; i++) if (bytes.every((b, j) => allBytes[i + j] === b)) return i;
+    return -1;
+  };
+  const cuts = [
+    ['inside a 4-byte character', indexOfBytes('🎤') + 2],
+    ['inside a 2-byte character', indexOfBytes('ç') + 1],
+    ['between CR and LF', indexOfBytes('\r\n') + 1],
+    ['between two CR line ends', indexOfBytes('\r\r') + 1],
+    ['inside a field name', indexOfBytes('event: final') + 3],
+    ['inside the JSON of a data line', indexOfBytes('"text":"Third."') + 9],
+    ['before the blank line that ends an event', indexOfBytes(sseEvent('ended', endedData, 48)) - 1],
+  ];
+  for (const [label, index] of cuts) {
+    const cut = makeStreamClient([{ chunks: cutAt(index) }]);
+    const got = JSON.stringify(await collectEvents(cut.client.streamTikTokLiveTranscriptionEvents({ reconnect: false })));
+    assert(index > 0 && got === snapshot, `a chunk cut ${label}: the same events`);
+  }
+
+  // --- session_id: the query, and finishing after that session's `ended` ---
+  {
+    const { client, calls } = makeStreamClient([{
+      chunks: [
+        sseEvent('started', startedData, 1) + sseEvent('final', finalData(1, 'One.'), 2),
+        sseEvent('ended', { ...endedData, session_id: S2 }, 3) + sseEvent('ended', endedData, 4) + sseEvent('final', finalData(2, 'After the end.'), 5),
+      ],
+      end: 'hang',
+    }]);
+    const got = await collectEvents(client.streamTikTokLiveTranscriptionEvents({ session_id: S1, after: 0 }));
+    assert(calls[0].url === `${EVENTS_URL}?session_id=${S1}&after=0`, `session_id and after go in the query (${calls[0].url})`);
+    assert(!('Last-Event-ID' in calls[0].headers), 'after is not sent as Last-Event-ID on the first connection');
+    assert(got.map((e) => `${e.event}:${e.session_id === S1 ? 1 : 2}`).join(',') === 'started:1,final:1,ended:2,ended:1', 'with session_id the stream finishes by itself after that session\'s ended event');
+    assert(calls.length === 1 && calls[0].cancelled && calls[0].init.signal.aborted, 'finishing closes the connection: reader cancelled, request aborted');
+  }
+  {
+    // Without session_id an `ended` event is one event among others.
+    const { client } = makeStreamClient([{ chunks: [sseEvent('ended', endedData, 1) + sseEvent('started', { ...startedData, session_id: S2 }, 2)] }]);
+    const got = await collectEvents(client.streamTikTokLiveTranscriptionEvents({ reconnect: false }));
+    assert(got.length === 2 && got[1].session_id === S2, 'without session_id the stream goes on after an ended event');
+  }
+
+  // --- Reconnection with Last-Event-ID ---
+  await withFakeClock(async (delays) => {
+    const { client, calls } = makeStreamClient([
+      { chunks: ['retry: 3000\n\n', sseEvent('started', startedData, 5) + sseEvent('final', finalData(1, 'One.'), 6), sseEvent('partial', { session_id: S1, text: 'Tw', start: 7 })] },
+      { chunks: [sseEvent('final', finalData(2, 'Two.'), 7)], end: 'error' },
+      { fail: new TypeError('fetch failed', { cause: new Error('connect ECONNREFUSED 127.0.0.1:443') }) },
+      { status: 503, body: { status: 'error', error: 'service_unavailable', message: 'Restarting' } },
+      { status: 502 },
+      { chunks: [': keep-alive\n\n'], end: 'hang' },
+      { chunks: [sseEvent('final', finalData(3, 'Three.'), 8) + sseEvent('ended', endedData, 9)], end: 'hang' },
+    ]);
+    const got = await collectEvents(client.streamTikTokLiveTranscriptionEvents({ session_id: S1 }));
+    assert(got.map((e) => (e.event === 'final' ? `final${e.data.seq}` : e.event)).join(',') === 'started,final1,partial,final2,final3,ended', 'across reconnections every event arrives once, in order');
+    assert(calls.length === 7, `the stream reconnects after a close, a broken read, a failed connection, a 5xx and a silent connection (${calls.length} connections)`);
+    assert(calls.map((c) => c.headers['Last-Event-ID']).join(',') === ',6,7,7,7,7,7', `each reconnection sends the last event id as Last-Event-ID (${calls.map((c) => c.headers['Last-Event-ID'])})`);
+    assert(calls[0].url === `${EVENTS_URL}?session_id=${S1}` && calls[1].url === `${EVENTS_URL}?session_id=${S1}&after=6` && calls[6].url === `${EVENTS_URL}?session_id=${S1}&after=7`, 'a reconnection also puts the last event id in after');
+    assert(calls.slice(0, 6).every((c) => c.init.signal.aborted), 'every connection left behind is aborted');
+    assert(calls[5].cancelled, 'the reader of a silent connection is cancelled');
+    const waits = delays.filter((ms) => ms !== 60000);
+    assert(waits.join(',') === '3000,3000,6000,12000,24000,3000', `the wait is the server's retry, doubled with each attempt in a row that fails (${waits})`);
+    assert(delays.includes(60000), 'a connection is watched for 60 s of silence');
+  });
+
+  await withFakeClock(async (delays) => {
+    const down = { fail: new TypeError('fetch failed') };
+    const { client, calls } = makeStreamClient([
+      { chunks: [sseEvent('final', finalData(1, 'One.'), 1)] },
+      down, down, down, down, down, down, down,
+      { chunks: [sseEvent('ended', endedData, 2)] },
+    ]);
+    const got = await collectEvents(client.streamTikTokLiveTranscriptionEvents({ session_id: S1, after: 0 }));
+    const waits = delays.filter((ms) => ms !== 60000);
+    assert(got.length === 2 && calls.length === 9, 'the stream outlasts a long outage');
+    assert(waits.join(',') === '1000,2000,4000,8000,16000,30000,30000,30000', `without a retry from the server the wait starts at 1 s and is capped at 30 s (${waits})`);
+    assert(calls[1].url.endsWith('&after=1') && calls[1].headers['Last-Event-ID'] === '1', 'the last event id replaces the after given at the start');
+  });
+
+  await withFakeClock(async () => {
+    // Nothing received yet when the connection drops: the after given at the start is sent again.
+    const { client, calls } = makeStreamClient([{ chunks: [': keep-alive\n\n'] }, { chunks: [sseEvent('ended', endedData, 3)] }]);
+    await collectEvents(client.streamTikTokLiveTranscriptionEvents({ session_id: S1, after: 2 }));
+    assert(calls.length === 2 && calls[1].url === `${EVENTS_URL}?session_id=${S1}&after=2` && !('Last-Event-ID' in calls[1].headers), 'a reconnection before any event repeats the after given at the start');
+  });
+
+  // --- reconnect: false ---
+  {
+    const closed = makeStreamClient([{ chunks: [sseEvent('final', finalData(1, 'One.'), 1)] }]);
+    const got = await collectEvents(closed.client.streamTikTokLiveTranscriptionEvents({ session_id: S1, reconnect: false }));
+    assert(got.length === 1 && closed.calls.length === 1, 'reconnect: false ends when the server closes the connection');
+    const broken = makeStreamClient([{ chunks: [sseEvent('final', finalData(1, 'One.'), 1)], end: 'error' }]);
+    const seen = [];
+    const err = await (async () => { for await (const e of broken.client.streamTikTokLiveTranscriptionEvents({ reconnect: false })) seen.push(e); })().then(() => null, (e) => e);
+    assert(seen.length === 1 && err instanceof sdk.VidNavigatorError && /interrupted/.test(err.message) && broken.calls.length === 1, 'reconnect: false throws when the connection breaks', err && err.message);
+  }
+
+  // --- Refusals at connect time are thrown, never retried ---
+  const refuse = (code, message) => ({ status: 'error', error: code, error_code: code, message });
+  const refusals = [
+    [401, refuse('invalid_api_key', 'Invalid API key'), sdk.AuthenticationError],
+    [403, refuse('access_denied', 'TikTok LIVE transcription is available on Enterprise plans'), sdk.AccessDeniedError],
+    [404, refuse('session_not_found', 'No LIVE transcription session with this id in your organization'), sdk.NotFoundError],
+    [429, refuse('rate_limit_exceeded', 'Too many requests'), sdk.RateLimitExceededError],
+    [400, refuse('invalid_parameter', 'after (or the Last-Event-ID header) must be an event id'), sdk.BadRequestError],
+    [503, { ...refuse('system_overload', 'Busy'), retry_after_seconds: 30 }, sdk.SystemOverloadError],
+    [500, refuse('internal_server_error', 'An unexpected error occurred'), sdk.ServerError],
+  ];
+  for (const [status, body, Cls] of refusals) {
+    const { client, calls } = makeStreamClient([{ status, body }]);
+    const err = await collectEvents(client.streamTikTokLiveTranscriptionEvents({ session_id: S1 })).then(() => null, (e) => e);
+    assert(err instanceof Cls && err.status_code === status && err.error_code === body.error && err.message.includes(body.message), `stream ${status} ${body.error} throws ${Cls.name}`, err && `${err.name}: ${err.message}`);
+    assert(calls.length === 1, `stream ${status} is not retried`);
+  }
+  {
+    const { client, calls } = makeStreamClient([{ status: 502 }]);
+    const err = await collectEvents(client.streamTikTokLiveTranscriptionEvents()).then(() => null, (e) => e);
+    assert(err instanceof sdk.ServerError && err.status_code === 502 && calls.length === 1, 'stream: an error answer that is not JSON still throws the class of its status');
+  }
+  {
+    const { client, calls } = makeStreamClient([{ fail: new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND api.example.com') }) }]);
+    const err = await collectEvents(client.streamTikTokLiveTranscriptionEvents()).then(() => null, (e) => e);
+    assert(err instanceof sdk.VidNavigatorError && err.status_code === undefined && err.message.includes('ENOTFOUND') && calls.length === 1, 'stream: a first connection that fails throws at once', err && err.message);
+  }
+  await withFakeClock(async () => {
+    // Refused on a reconnection: thrown as well.
+    const { client, calls } = makeStreamClient([{ chunks: [sseEvent('final', finalData(1, 'One.'), 1)] }, { status: 401, body: refuse('invalid_api_key', 'Invalid API key') }]);
+    const seen = [];
+    const err = await (async () => { for await (const e of client.streamTikTokLiveTranscriptionEvents()) seen.push(e); })().then(() => null, (e) => e);
+    assert(seen.length === 1 && err instanceof sdk.AuthenticationError && calls.length === 2, 'stream: a refusal on a reconnection is thrown, not retried');
+  });
+
+  // --- Stopping: break, and signal ---
+  {
+    const { client, calls } = makeStreamClient([{ chunks: [sseEvent('final', finalData(1, 'One.'), 1), sseEvent('final', finalData(2, 'Two.'), 2)], end: 'hang' }]);
+    let seen = 0;
+    for await (const event of client.streamTikTokLiveTranscriptionEvents()) {
+      seen += 1;
+      if (event.event === 'final') break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert(seen === 1 && calls.length === 1, 'break leaves the stream after the first event, without reconnecting');
+    assert(calls[0].cancelled && calls[0].init.signal.aborted, 'break closes the connection: reader cancelled, request aborted');
+  }
+  {
+    const aborter = new AbortController();
+    aborter.abort();
+    const { client, calls } = makeStreamClient([{ chunks: [sseEvent('final', finalData(1, 'One.'), 1)] }]);
+    const got = await collectEvents(client.streamTikTokLiveTranscriptionEvents({ signal: aborter.signal }));
+    assert(got.length === 0 && calls.length === 0, 'a signal already aborted: no connection, no event, no error');
+  }
+  {
+    // Aborted while the connection is open and silent.
+    const aborter = new AbortController();
+    const { client, calls } = makeStreamClient([{ chunks: [sseEvent('final', finalData(1, 'One.'), 1)], end: 'hang' }]);
+    setTimeout(() => aborter.abort(), 30);
+    const began = Date.now();
+    const got = await collectEvents(client.streamTikTokLiveTranscriptionEvents({ signal: aborter.signal })).catch((e) => e);
+    assert(Array.isArray(got) && got.length === 1, 'aborting the signal ends the stream without an error', got && got.message);
+    assert(Date.now() - began < 5000 && calls.length === 1 && calls[0].cancelled && calls[0].init.signal.aborted, 'aborting closes the connection at once, without reconnecting');
+  }
+  {
+    // Aborted while waiting to reconnect.
+    const aborter = new AbortController();
+    const { client, calls } = makeStreamClient([{ chunks: [sseEvent('final', finalData(1, 'One.'), 1)] }, { chunks: [sseEvent('final', finalData(2, 'Two.'), 2)] }]);
+    setTimeout(() => aborter.abort(), 30);
+    const began = Date.now();
+    const got = await collectEvents(client.streamTikTokLiveTranscriptionEvents({ signal: aborter.signal })).catch((e) => e);
+    assert(Array.isArray(got) && got.length === 1 && calls.length === 1 && Date.now() - began < 900, 'aborting during the wait before a reconnection ends the stream');
+  }
+  {
+    // Aborted while connecting.
+    const aborter = new AbortController();
+    const client = new sdk.VidNavigatorClient({ apiKey: 'k', fetch: () => new Promise(() => {}) });
+    setTimeout(() => aborter.abort(), 30);
+    const got = await collectEvents(client.streamTikTokLiveTranscriptionEvents({ signal: aborter.signal })).catch((e) => e);
+    assert(Array.isArray(got) && got.length === 0, 'aborting while connecting ends the stream without an error');
+  }
+
+  // --- No overall timeout: the axios timeout of the client does not apply ---
+  {
+    const { client } = makeStreamClient([{ chunks: [sseEvent('final', finalData(1, 'Late.'), 1)], delayMs: 80 }], { axiosConfig: { timeout: 10 } });
+    const got = await collectEvents(client.streamTikTokLiveTranscriptionEvents({ reconnect: false }));
+    assert(got.length === 1 && got[0].data.text === 'Late.', 'an event that comes after the axios timeout of the client is still delivered');
+  }
+
+  // --- Options and environment ---
+  for (const after of [-1, 1.5, '3', NaN]) {
+    const { client, calls } = makeStreamClient([{ chunks: [] }]);
+    const err = await collectEvents(client.streamTikTokLiveTranscriptionEvents({ after })).then(() => null, (e) => e);
+    assert(err instanceof sdk.VidNavigatorError && err.message.includes('after') && calls.length === 0, `stream refuses after: ${JSON.stringify(after)}`);
+  }
+  {
+    const { client, calls } = makeStreamClient([{ chunks: [] }], { baseURL: 'http://localhost:5001/v1/' });
+    await collectEvents(client.streamTikTokLiveTranscriptionEvents({ after: 12, reconnect: false }));
+    assert(calls[0].url === 'http://localhost:5001/v1/tiktok/live/transcribe/events?after=12', `stream follows the client's baseURL (${calls[0].url})`);
+  }
+  {
+    const { client, calls } = makeStreamClient([{ status: 204 }]);
+    assert((await collectEvents(client.streamTikTokLiveTranscriptionEvents())).length === 0 && calls.length === 1, 'a 204 ends the stream');
+  }
+  {
+    const realFetch = global.fetch;
+    try {
+      const stub = makeStreamFetch([{ chunks: [sseEvent('ended', endedData, 1)] }]);
+      global.fetch = stub.fetch;
+      const client = new sdk.VidNavigatorClient({ apiKey: 'global-key' });
+      const got = await collectEvents(client.streamTikTokLiveTranscriptionEvents({ session_id: S1 }));
+      assert(got.length === 1 && stub.calls.length === 1 && stub.calls[0].headers['X-API-Key'] === 'global-key', 'without a fetch in the config the stream uses the global fetch');
+      global.fetch = undefined;
+      const err = await collectEvents(client.streamTikTokLiveTranscriptionEvents()).then(() => null, (e) => e);
+      assert(err instanceof sdk.VidNavigatorError && err.message.includes('fetch'), 'without any fetch the stream says what it needs');
+    } finally {
+      global.fetch = realFetch;
+    }
+  }
+
+  // --- The typed event, built from a name and a JSON object ---
+  assert(sdk.tiktokLiveTranscriptionEventFromJSON('final', 7, finalData(1, 'One.')).data instanceof sdk.TikTokLiveTranscriptSegment, 'tiktokLiveTranscriptionEventFromJSON builds a final event');
+  assert(sdk.tiktokLiveTranscriptionEventFromJSON('partial', 7, { session_id: S1, text: 'x', start: 1 }).id === null, 'a partial event never has an id');
+  assert(sdk.tiktokLiveTranscriptionEventFromJSON('unknown', 7, { session_id: S1 }) === undefined && sdk.tiktokLiveTranscriptionEventFromJSON('final', 7, null) === undefined, 'tiktokLiveTranscriptionEventFromJSON: unknown name or no object gives undefined');
+}
+
 async function runUsageTests() {
   const client = new sdk.VidNavigatorClient({ apiKey: 'test-key' });
   client.request = async (method, url) => {
@@ -2225,6 +2810,9 @@ async function runUsageTests() {
 runClientMethodTests()
   .then(runUsageTests)
   .then(runLiveRoomTests)
+  .then(runLiveTranscriptionTests)
+  .then(runLiveTranscriptionErrorTests)
+  .then(runLiveEventStreamTests)
   .then(runOperationTests)
   .then(runWatchTests)
   .then(runScenesTests)
