@@ -52,6 +52,8 @@ export type TikTokLiveTranscriptionEndReason =
   | 'stopped'
   | 'max_duration_reached'
   | 'insufficient_credits'
+  /** Nobody followed the session for a while: no event stream open on it, no read of it, no webhook delivering. */
+  | 'no_reader'
   | (string & {});
 
 /** Why a `failed` session failed. */

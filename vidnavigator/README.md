@@ -617,7 +617,7 @@ try {
 - A `final` sentence is delivered once, typically one to two seconds after it was said, and never changes. It has its number in the session (`seq`, from 1, without gaps), its `start` and `end` in seconds from the start of the session, its `text`, its `language` and a `timestamp` (a `Date`). The language is detected sentence by sentence, so a LIVE can mix languages; pass `language` when you know it. With `include_speakers`, `speaker` is a label (`'A'`, `'B'`, ...) that tells the voices apart; it does not identify people.
 - The session runs until the LIVE ends, you stop it, or `max_duration_minutes` is reached: `end_reason` says which. One session per room: starting a room your organization already transcribes returns the running session.
 - Three ways to read the sentences, which can be combined: the event stream above, polling with `vn.getTikTokLiveTranscription(session.id, { after_seq })` (pass `pagination.next_after_seq` of an answer as the next `after_seq`), or a `webhook_url` given at the start.
-- One stream carries every session of your organization. With `session_id` it keeps one, and the loop finishes by itself after that session's `ended` event. The stream has no time limit: when the connection drops, the SDK connects again and resumes after the last event received, so no final sentence is lost. Leave the loop with `break`, or abort a `signal`, to close the connection.
+- One stream carries every session of your organization. With `session_id` it keeps one, and the loop finishes by itself after that session's `ended` event. The stream has no time limit: when the connection drops, the SDK connects again and resumes after the last event received, so no final sentence is lost. Leave the loop with `break`, or abort a `signal`, to close the connection. Closing the connection does not stop the session: stop it with `stopTikTokLiveTranscription()`; a session nobody follows any more stops by itself after a short time (`end_reason: 'no_reader'`).
 - Without `after`, the stream starts with the events to come (for a session that is already over: with its `ended` event, so the loop finishes at once). Pass `after: 0` to also receive what is still kept from before; pass the `id` of the last event you handled to resume after it.
 - The webhook of a session receives `tiktok_live_transcribe.segments` (the final sentences since the previous delivery) and `tiktok_live_transcribe.ended`, signed like every webhook: `constructWebhookEvent<TikTokLiveTranscriptionWebhookEvent>(rawBody, signature, secret)`. The account-wide default webhook is not used: give `webhook_url` at the start.
 - `vn.listTikTokLiveTranscriptions()` lists the sessions in progress, and the ended ones too with `{ status: 'all' }`.
@@ -1207,6 +1207,10 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `TikTokLiveTranscriptionSession` | A real-time transcription session on a LIVE room: `id`, `status` / `isActive`, `end_reason`, `error`, `room` (its `id` is a string), `duration_seconds`, `segments_count`, `stop_requested`, dates as `Date` |
 | `TikTokLiveTranscriptSegment` | A final sentence of a LIVE transcription: `seq`, `start`, `end`, `text`, `language`, `speaker`, `timestamp` as a `Date` |
 | `TweetStatement` | Structured X/Twitter claim analysis, topics, entities, tone, intent, and source text; with `include_scenes`, `frames_analyzed` and `scenes_error` |
+
+## What's new in 3.5.1
+
+- TikTok LIVE transcription: `end_reason` can be `'no_reader'`. Closing the event stream (`break`, an aborted `signal`, Ctrl+C) does not stop a session; a session nobody follows any more (no stream open on it, no read, no webhook) stops by itself after a short time, see the [guide](https://docs.vidnavigator.com/guides/tiktok-live-transcription). Call `stopTikTokLiveTranscription()` to stop one at once.
 
 ## What's new in 3.5.0
 
