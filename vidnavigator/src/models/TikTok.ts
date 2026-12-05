@@ -48,7 +48,7 @@ export interface TikTokSearchRequest {
   min_views?: number;
   max_views?: number;
   /**
-   * Two-letter country code (`'fr'`, `'de'`, `'jp'`, ...) whose TikTok results you get. Default `'gb'`.
+   * Two-letter country code (`'fr'`, `'de'`, `'jp'`, ...) whose TikTok results you get. Default `'ca'`.
    * `'us'` is refused: TikTok asks US visitors to log in. The API lists the accepted codes.
    */
   country?: string;
@@ -516,7 +516,7 @@ export class TikTokSearchTask {
   task_id: string;
   task_status: 'processing' | 'completed' | 'failed';
   query?: string;
-  /** Country whose TikTok results the search returned (`gb` by default). */
+  /** Country whose TikTok results the search returned (`ca` by default). */
   country?: string;
   parallel_search_slices?: number;
   filters?: TikTokSearchFilters;
