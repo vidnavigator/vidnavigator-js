@@ -541,7 +541,7 @@ for (const result of task.results) {
 - `sort_by` and `published_within` are applied by TikTok itself. If you leave out `sort_by`, results come back newest first. If you leave out `published_within` and set an `after_datetime` more than 24 hours ago, the smallest window that covers it is picked for you.
 - `parallel_search_slices` (`2` to `4`) runs several search chains in parallel to collect more results than TikTok's single-chain limit (about 115 to 140 items). Billing grows with the number of slices, so keep it at `1` unless you need the extra results, and especially when `published_within` is set, since every slice searches the same window.
 
-- `country` picks whose TikTok results you get (`'fr'`, `'de'`, `'jp'`, ..., default `'gb'`). `'us'` is refused: TikTok asks US visitors to log in.
+- `country` picks whose TikTok results you get (`'fr'`, `'de'`, `'jp'`, ..., default `'ca'`). `'us'` is refused: TikTok asks US visitors to log in.
 - Billing: 1 `residential_request` per 30 results returned (`task.stats.results_count`), minimum 1 per search and 1 per 5 TikTok pages read (`task.stats.pages_fetched`).
 
 ### 6b. TikTok LIVE search (async)

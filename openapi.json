@@ -2530,7 +2530,7 @@
     "/tiktok/search": {
       "post": {
         "summary": "Submit a TikTok keyword search (async)",
-        "description": "Start an asynchronous TikTok keyword search task and return a `task_id` immediately. Poll `GET /tiktok/search/{task_id}` for cursor-paginated results. Results are retained for ~1 hour.\n\nResults are returned sorted by `published_at` descending (newest first) across pagination, full retrieval, and the signed `download_url` payload, unless `sort_by` is set, in which case that order is kept.\n\nThe search returns TikTok's results for `country` (default `gb`); `us` is rejected because TikTok asks US visitors to log in.\n\n**parallel_search_slices:** by default (`1`), the search runs a single paginated query chain and is naturally capped at roughly 115-140 items by TikTok. Setting `parallel_search_slices` to `2..4` runs that many concurrent chains in parallel and dedups by video id, lifting the effective ceiling. Extra slices add the most on searches without a date window; with `published_within` set, every slice searches the same window and can return largely the same videos. `parallel_search_slices` is *not* a time filter \u2014 use `published_within`, `after_datetime` or `before_datetime` for time windows.\n\n**Usage disclosure:** this endpoint does not accept `include_usage`; pass `include_usage=true` on `GET /tiktok/search/{task_id}` once `task_status=completed`.",
+        "description": "Start an asynchronous TikTok keyword search task and return a `task_id` immediately. Poll `GET /tiktok/search/{task_id}` for cursor-paginated results. Results are retained for ~1 hour.\n\nResults are returned sorted by `published_at` descending (newest first) across pagination, full retrieval, and the signed `download_url` payload, unless `sort_by` is set, in which case that order is kept.\n\nThe search returns TikTok's results for `country` (default `ca`); `us` is rejected because TikTok asks US visitors to log in.\n\n**parallel_search_slices:** by default (`1`), the search runs a single paginated query chain and is naturally capped at roughly 115-140 items by TikTok. Setting `parallel_search_slices` to `2..4` runs that many concurrent chains in parallel and dedups by video id, lifting the effective ceiling. Extra slices add the most on searches without a date window; with `published_within` set, every slice searches the same window and can return largely the same videos. `parallel_search_slices` is *not* a time filter \u2014 use `published_within`, `after_datetime` or `before_datetime` for time windows.\n\n**Usage disclosure:** this endpoint does not accept `include_usage`; pass `include_usage=true` on `GET /tiktok/search/{task_id}` once `task_status=completed`.",
         "operationId": "submitTikTokSearch",
         "tags": [
           "Search"
@@ -2688,9 +2688,9 @@
                       "zm",
                       "zw"
                     ],
-                    "default": "gb",
+                    "default": "ca",
                     "example": "fr",
-                    "description": "Country whose TikTok results you get (ISO 3166-1 alpha-2, lowercase or uppercase). Default `gb`. `us` is not supported: TikTok asks US visitors to log in before searching. The first search for a country other than `gb` can take 10-20 s longer."
+                    "description": "Country whose TikTok results you get (ISO 3166-1 alpha-2, lowercase or uppercase). Default `ca`. `us` is not supported: TikTok asks US visitors to log in before searching. The first search for a country other than `ca` can take 10-20 s longer."
                   },
                   "max_results": {
                     "type": "integer",
@@ -2795,7 +2795,7 @@
                         },
                         "country": {
                           "type": "string",
-                          "example": "gb"
+                          "example": "ca"
                         },
                         "max_results": {
                           "type": "integer"
@@ -8597,7 +8597,7 @@
           },
           "country": {
             "type": "string",
-            "example": "gb",
+            "example": "ca",
             "description": "Country whose TikTok results the search returned."
           },
           "parallel_search_slices": {
