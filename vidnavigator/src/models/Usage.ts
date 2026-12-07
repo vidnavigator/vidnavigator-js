@@ -276,18 +276,6 @@ export interface UsageDataJSON {
      * Past charges of the current period still carry it.
      */
     frame_analysis?: ActivityCountJSON;
-    /** @deprecated Legacy counters below: the API no longer sends them. */
-    video_scene_analyses?: ActivityCountJSON;
-    /** @deprecated */
-    video_transcripts?: ActivityCountJSON;
-    /** @deprecated */
-    youtube_transcripts?: ActivityCountJSON;
-    /** @deprecated */
-    video_searches?: ActivityCountJSON;
-    /** @deprecated */
-    video_analyses?: ActivityCountJSON;
-    /** @deprecated */
-    video_uploads?: ActivityCountJSON;
   };
   channels_indexed: CapacityMetricJSON;
   storage: StorageUsageJSON;
@@ -336,18 +324,6 @@ export class UsageData {
      * Past charges of the current period still carry it.
      */
     frameAnalysis?: ActivityCount;
-    /** @deprecated Legacy counters below: the API no longer sends them, so they stay undefined. */
-    videoSceneAnalyses?: ActivityCount;
-    /** @deprecated */
-    videoTranscripts?: ActivityCount;
-    /** @deprecated */
-    youtubeTranscripts?: ActivityCount;
-    /** @deprecated */
-    videoSearches?: ActivityCount;
-    /** @deprecated */
-    videoAnalyses?: ActivityCount;
-    /** @deprecated */
-    videoUploads?: ActivityCount;
   };
   public channelsIndexed: CapacityMetric;
   public storage: StorageUsage;
@@ -383,12 +359,6 @@ export class UsageData {
         ? ActivityCount.fromJSON(data.usage.live_transcription_hour)
         : undefined,
       frameAnalysis: data.usage.frame_analysis ? ActivityCount.fromJSON(data.usage.frame_analysis) : undefined,
-      videoSceneAnalyses: data.usage.video_scene_analyses ? ActivityCount.fromJSON(data.usage.video_scene_analyses) : undefined,
-      videoTranscripts: data.usage.video_transcripts ? ActivityCount.fromJSON(data.usage.video_transcripts) : undefined,
-      youtubeTranscripts: data.usage.youtube_transcripts ? ActivityCount.fromJSON(data.usage.youtube_transcripts) : undefined,
-      videoSearches: data.usage.video_searches ? ActivityCount.fromJSON(data.usage.video_searches) : undefined,
-      videoAnalyses: data.usage.video_analyses ? ActivityCount.fromJSON(data.usage.video_analyses) : undefined,
-      videoUploads: data.usage.video_uploads ? ActivityCount.fromJSON(data.usage.video_uploads) : undefined,
     };
     this.channelsIndexed = CapacityMetric.fromJSON(data.channels_indexed);
     this.storage = StorageUsage.fromJSON(data.storage);

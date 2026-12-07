@@ -70,11 +70,7 @@ async function run() {
       u.usage.searchRequest,
       u.usage.analysisRequest,
       u.usage.transcriptionHour,
-      u.usage.videoTranscripts,
-      u.usage.youtubeTranscripts,
-      u.usage.videoSearches,
-      u.usage.videoAnalyses,
-      u.usage.videoUploads,
+      u.usage.watchHour,
     ].filter(Boolean);
     assert(activityCounts.some((count) => count instanceof sdk.ActivityCount), 'getUsage activity count');
     assert(u.channelsIndexed instanceof sdk.CapacityMetric, 'getUsage channelsIndexed');

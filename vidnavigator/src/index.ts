@@ -153,15 +153,10 @@ export type TranscribeInput = {
   all_videos?: boolean;
 } & WebhookOption;
 
-/** @deprecated No longer used by the API; ignored. */
-export type WatchDetail = 'low' | 'auto' | 'high';
-
 /** Input for {@link VidNavigatorClient.watch}. A plain string is treated as `video_url`. */
 export type WatchInput = {
   /** `?img_index=N` selects one video of an Instagram carousel or a Snapchat highlight. */
   video_url: string;
-  /** @deprecated No longer used by the API; ignored. */
-  detail?: WatchDetail;
   /** Default true. `false` returns the scenes only: the result has no `transcript`. */
   include_transcript?: boolean;
   /** Return the transcript as a single string instead of segments. */
@@ -345,7 +340,7 @@ export type YouTubeSearchFocus = 'relevance' | 'recency' | 'popularity' | 'brevi
 
 /**
  * The parameters of the AI search: {@link VidNavigatorClient.searchYouTube} with `analyze: true`
- * ({@link SearchYouTubeAIPayload}), and the deprecated {@link VidNavigatorClient.searchVideos}.
+ * ({@link SearchYouTubeAIPayload}).
  */
 export type SearchYouTubePayload = {
   query: string;
@@ -762,11 +757,9 @@ function requireSessionId(session_id: string): string {
   return encodeURIComponent(session_id);
 }
 
-/** The body of a watch job. A deprecated `detail` is accepted but never sent: the API no longer uses it. */
+/** The body of a watch job: a plain string is the `video_url`. */
 function watchBody(input: string | WatchInput): Record<string, unknown> {
-  if (typeof input === 'string') return { video_url: input };
-  const { detail: _detail, ...rest } = input;
-  return rest;
+  return typeof input === 'string' ? { video_url: input } : input;
 }
 
 function buildAsyncJobParams(options?: SubmitOptions): Record<string, string> | undefined {
@@ -832,19 +825,6 @@ function buildTikTokPollParams(query?: {
   // The TikTok pollers expect include_usage as a query string value.
   if (query.include_usage) params.include_usage = 'true';
   return params;
-}
-
-const _deprecationWarned = new Set<string>();
-
-/** Warns once per method. `replacement` is what to call instead, e.g. `'getTranscript()'`. */
-function warnDeprecated(oldName: string, replacement: string): void {
-  if (_deprecationWarned.has(oldName)) return;
-  _deprecationWarned.add(oldName);
-  if (typeof console !== 'undefined' && typeof console.warn === 'function') {
-    console.warn(
-      `[vidnavigator] ${oldName}() is deprecated and will be removed in a future release; use ${replacement} instead.`
-    );
-  }
 }
 
 export class VidNavigatorClient {
@@ -1139,16 +1119,6 @@ export class VidNavigatorClient {
       transcript: transcriptFromJSON(response.data.transcript)!,
       usage: response.usage ? UsageBlock.fromJSON(response.usage) : undefined,
     };
-  }
-
-  /**
-   * @deprecated There is now a single `/transcript` endpoint that auto-detects the
-   * platform. Use {@link VidNavigatorClient.getTranscript} instead. This alias
-   * forwards to `getTranscript` and will be removed in a future release.
-   */
-  async getYouTubeTranscript(payload: TranscriptRequestPayload): Promise<TranscriptResult> {
-    warnDeprecated('getYouTubeTranscript', 'getTranscript()');
-    return this.getTranscript(payload);
   }
 
   /**
@@ -1824,16 +1794,6 @@ export class VidNavigatorClient {
       status: response.status,
       error_code: response.error_code,
     };
-  }
-
-  /**
-   * @deprecated Use {@link VidNavigatorClient.searchYouTube} with `analyze: true` instead. This
-   * alias runs the AI search, `searchYouTube({ ...payload, analyze: true })`
-   * (`POST /youtube/search`), and will be removed in a future release.
-   */
-  async searchVideos(payload: SearchYouTubePayload): Promise<SearchYouTubeResult> {
-    warnDeprecated('searchVideos', 'searchYouTube() with analyze: true');
-    return this.searchYouTube({ ...payload, analyze: true });
   }
 
   /**

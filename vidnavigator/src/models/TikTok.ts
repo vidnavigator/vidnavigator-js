@@ -440,7 +440,6 @@ export interface TikTokProfileTaskJSON {
   videos?: TikTokVideoJSON[];
   pagination?: TikTokProfilePagination;
   download_url?: string | null;
-  error_message?: string | null;
   created_at?: string | null;
   completed_at?: string | null;
   expires_at?: string | null;
@@ -458,8 +457,6 @@ export class TikTokProfileTask {
   videos: TikTokVideo[];
   pagination?: TikTokProfilePagination;
   download_url?: string | null;
-  /** @deprecated Use `error`, which carries a machine-readable code. */
-  error_message?: string | null;
   created_at?: string | null;
   completed_at?: string | null;
   expires_at?: string | null;
@@ -480,7 +477,6 @@ export class TikTokProfileTask {
     this.videos = data.videos?.map(TikTokVideo.fromJSON) ?? [];
     this.pagination = normalizePagination(data.pagination);
     this.download_url = data.download_url;
-    this.error_message = data.error_message;
     this.created_at = data.created_at;
     this.completed_at = data.completed_at;
     this.expires_at = data.expires_at;
@@ -504,7 +500,6 @@ export interface TikTokSearchTaskJSON {
   results?: TikTokSearchResultJSON[];
   pagination?: TikTokProfilePagination;
   download_url?: string | null;
-  error_message?: string | null;
   created_at?: string | null;
   completed_at?: string | null;
   expires_at?: string | null;
@@ -524,8 +519,6 @@ export class TikTokSearchTask {
   results: TikTokSearchResult[];
   pagination?: TikTokProfilePagination;
   download_url?: string | null;
-  /** @deprecated Use `error`, which carries a machine-readable code. */
-  error_message?: string | null;
   created_at?: string | null;
   completed_at?: string | null;
   expires_at?: string | null;
@@ -547,7 +540,6 @@ export class TikTokSearchTask {
     this.results = data.results?.map(TikTokSearchResult.fromJSON) ?? [];
     this.pagination = normalizePagination(data.pagination);
     this.download_url = data.download_url;
-    this.error_message = data.error_message;
     this.created_at = data.created_at;
     this.completed_at = data.completed_at;
     this.expires_at = data.expires_at;
@@ -942,7 +934,6 @@ export interface TikTokLiveSearchTaskJSON {
   results?: TikTokLiveRoomJSON[];
   pagination?: TikTokProfilePagination;
   download_url?: string | null;
-  error_message?: string | null;
   created_at?: string | null;
   completed_at?: string | null;
   expires_at?: string | null;
@@ -961,8 +952,6 @@ export class TikTokLiveSearchTask {
   results: TikTokLiveRoom[];
   pagination?: TikTokProfilePagination;
   download_url?: string | null;
-  /** @deprecated Use `error`, which carries a machine-readable code. */
-  error_message?: string | null;
   created_at?: string | null;
   completed_at?: string | null;
   expires_at?: string | null;
@@ -989,7 +978,6 @@ export class TikTokLiveSearchTask {
     this.results = data.results?.map(TikTokLiveRoom.fromJSON) ?? [];
     this.pagination = normalizePagination(data.pagination);
     this.download_url = data.download_url;
-    this.error_message = data.error_message;
     this.created_at = data.created_at;
     this.completed_at = data.completed_at;
     this.expires_at = data.expires_at;

@@ -95,7 +95,7 @@ const vn = new VidNavigatorClient({
 
 ### Upgrading to 4.0
 
-`searchYouTube()` now returns YouTube's own search results, without AI, unless you pass `analyze: true`. Code that used it for the AI search adds `analyze: true`; nothing else changes. [What's new in 4.0.0](#whats-new-in-400) has the details.
+`searchYouTube()` now returns YouTube's own search results, without AI, unless you pass `analyze: true`. Code that used it for the AI search adds `analyze: true`, and keeps the same options and the same result. 4.0 also removes what 3.x marked deprecated: `searchVideos()` (use `searchYouTube()` with `analyze: true`), `getYouTubeTranscript()` (use `getTranscript()`), `detail` on watch, `error_message` on TikTok tasks (use `error.message`), `statement_query` on `TweetStatement` and the legacy `getUsage()` counters. [What's new in 4.0.0](#whats-new-in-400) lists each one with its replacement.
 
 ### Upgrading to 3.0
 
@@ -139,8 +139,6 @@ if (Array.isArray(transcript)) {
 ```
 
 Pass `transcript_text: true` to get the full transcript as a single plain-text string instead of segments.
-
-> **Deprecated:** `getYouTubeTranscript()` still works but is deprecated — it now forwards to `getTranscript()` and emits a deprecation warning. Use `getTranscript()` instead.
 
 ### 2. Instagram Reel / TikTok / X / Vimeo
 
@@ -933,8 +931,6 @@ for (const r of fileResults.results) {
 - With `analyze: true`, TypeScript types the answer as a `SearchYouTubeResult`; without it, as a `ListYouTubeSearchResult`. With `analyze` set from a `boolean` variable, the answer is either one.
 - Each search has its own parameters. `use_enhanced_search`, `start_year`, `end_year`, `duration` and `focus: 'recency'` / `'brevity'` need `analyze: true`; `upload_date`, `include_shorts`, `type`, `length`, `features`, `country` and `cursor` work without AI only. A parameter of the other search throws `VidNavigatorError` before anything is sent, with one message naming every such parameter and the `analyze` they need (`'start_year needs analyze: true (the AI search)'`, `'cursor needs analyze: false (the search without AI)'`). `analyze: true` without `query` throws as well.
 
-> **Deprecated:** `searchVideos()` still works but is deprecated — it runs the AI search, `searchYouTube({ ...payload, analyze: true })`, and emits a deprecation warning. Use `searchYouTube()` with `analyze: true` instead.
-
 ### 10b. YouTube search results and a channel's videos, without AI
 
 `vn.searchYouTube()` returns YouTube's own results for a query (without `analyze`, the default; `vn.listYouTubeSearch()` is the same call), and `vn.listYouTubeChannelVideos()` the videos of a channel. No AI analysis and no transcript: each video comes as YouTube lists it (a `YouTubeListedVideo`), with its title, length, views, age and channel, and Shorts and live broadcasts flagged. Read the next page with the cursor of the previous one.
@@ -1057,7 +1053,7 @@ console.log(`Channels indexed: ${usage.channelsIndexed.used} / ${usage.channelsI
 console.log(`Period ends: ${usage.billingPeriod.end?.toISOString() ?? 'no subscription period'}`);
 ```
 
-`usage.usage` has one counter per meter: `standardRequest`, `residentialRequest`, `searchRequest`, `analysisRequest`, `sceneAnalysisHour`, `transcriptionHour`, `watchHour`, `liveTranscriptionHour` (hours of TikTok LIVE transcribed in real time) and `frameAnalysis`. `frameAnalysis` (unit `'frames'`) counts the scenes charged in the former unit, before `watchHour`. The older `videoTranscripts`, `youtubeTranscripts`, `videoSearches`, `videoAnalyses`, `videoSceneAnalyses` and `videoUploads` are deprecated: the API no longer sends them. `usagePeriod` and `billingPeriod` have `start` and `end` as `Date`s, or `undefined` when the account has no subscription period.
+`usage.usage` has one counter per meter: `standardRequest`, `residentialRequest`, `searchRequest`, `analysisRequest`, `sceneAnalysisHour`, `transcriptionHour`, `watchHour`, `liveTranscriptionHour` (hours of TikTok LIVE transcribed in real time) and `frameAnalysis`. `frameAnalysis` (unit `'frames'`) counts the scenes charged in the former unit, before `watchHour`. `usagePeriod` and `billingPeriod` have `start` and `end` as `Date`s, or `undefined` when the account has no subscription period.
 
 ### Per-call usage
 
@@ -1102,7 +1098,6 @@ All methods return a `Promise`. Responses are automatically parsed into typed mo
 | Method | Description |
 |--------|-------------|
 | `getTranscript(payload)` | Get a transcript for any supported video; auto-detects the platform from the URL (note: Instagram uses `transcribeVideo`) |
-| `getYouTubeTranscript(payload)` | **Deprecated** — forwards to `getTranscript()` |
 | `transcribe(urlOrInput, options?)` | Speech-to-text of any length. Input: `video_url`, `transcript_text`, `all_videos` (Instagram carousels), `webhook_url`. See [Background jobs](#background-jobs) |
 | `transcribeVideo(payload, options?)` | Same as `transcribe()`, with the original payload shape (`include_usage` in the payload) |
 
@@ -1160,7 +1155,7 @@ Results: `transcribe` → same shape as `transcribeVideo()`; `watch` → `WatchR
 | `listTikTokLiveTranscriptions(query?)` | The sessions in progress, or all of them with `status: 'all'`. Returns `{ sessions }` |
 | `stopTikTokLiveTranscription(session_id)` | Stop a session. Returns `{ session }` |
 
-Completed profile tasks include `videos`; completed search tasks include `results`. Both include `pagination`, optional `stats`, and an optional short-lived `download_url` for retrieving the whole result as JSON. Failed tasks include `error` (`{ error, message, http_status }`); the older `error_message` string still works but is deprecated. Datetime filters use `after_datetime` and `before_datetime`, each accepting either `YYYY-MM-DD` or full ISO datetime strings with timezone; TikTok `published_at` values are parsed into JavaScript `Date` objects, and numeric counters such as `views` and `likes` are normalized to integers.
+Completed profile tasks include `videos`; completed search tasks include `results`. Both include `pagination`, optional `stats`, and an optional short-lived `download_url` for retrieving the whole result as JSON. Failed tasks include `error` (`{ error, message, http_status }`). Datetime filters use `after_datetime` and `before_datetime`, each accepting either `YYYY-MM-DD` or full ISO datetime strings with timezone; TikTok `published_at` values are parsed into JavaScript `Date` objects, and numeric counters such as `views` and `likes` are normalized to integers.
 
 ### Files
 
@@ -1213,7 +1208,6 @@ With `include_scenes: true`, the `TweetStatement` also has `frames_analyzed`, an
 | Method | Description |
 |--------|-------------|
 | `searchYouTube(payload)` | YouTube's own search results, without AI, by default (`POST /v1/youtube/search` with `analyze: false`): returns `{ results, query, total_found, next_cursor, usage? }` (`ListYouTubeSearchResult`), like `listYouTubeSearch`. With `analyze: true`, the AI search, ranked against the query (`POST /v1/youtube/search` with `analyze: true`): returns a `SearchYouTubeResult` |
-| `searchVideos(payload)` | **Deprecated** — the AI search: forwards to `searchYouTube({ ...payload, analyze: true })` |
 | `listYouTubeSearch(payload)` | YouTube's own search results, without AI (`POST /v1/youtube/search` with `analyze: false`): the same as `searchYouTube` without `analyze`. Returns `{ results, query, total_found, next_cursor, usage? }` |
 | `listYouTubeLive(payload)` | YouTube broadcasts live now for a query, without AI (`POST /v1/youtube/live/search`). Returns `{ results, query, total_found, next_cursor, usage? }`, like `listYouTubeSearch` |
 | `listYouTubeChannelVideos(payload)` | The videos of a YouTube channel, without AI (`POST /v1/youtube/channel`). Returns `{ channel, videos, total_found, next_cursor, usage? }` |
@@ -1221,7 +1215,7 @@ With `include_scenes: true`, the `TweetStatement` also has `frames_analyzed`, an
 
 **`searchYouTube` options without AI (the default):** `analyze` (`false` or left out), and the `listYouTubeSearch` options below.
 
-**`searchYouTube` options with `analyze: true` (the AI search):** `analyze: true`, `query` (required: without it, `searchYouTube` throws before anything is sent), `use_enhanced_search` (default `false`: the slower enhanced search runs only when you pass `true`), `start_year` / `end_year` (only videos published in or after / in or before that year), `focus` (what comes first among the matches: `'relevance'` (default) \| `'recency'` \| `'popularity'` \| `'brevity'`), `duration` (maximum length in seconds; longer videos are left out), `max_results` (caps candidates analysed & cost; defaults to your plan ceiling), `include_usage`. `searchVideos()` takes the same options, without `analyze`.
+**`searchYouTube` options with `analyze: true` (the AI search):** `analyze: true`, `query` (required: without it, `searchYouTube` throws before anything is sent), `use_enhanced_search` (default `false`: the slower enhanced search runs only when you pass `true`), `start_year` / `end_year` (only videos published in or after / in or before that year), `focus` (what comes first among the matches: `'relevance'` (default) \| `'recency'` \| `'popularity'` \| `'brevity'`), `duration` (maximum length in seconds; longer videos are left out), `max_results` (caps candidates analysed & cost; defaults to your plan ceiling), `include_usage`.
 
 A parameter of the other search throws `VidNavigatorError` before anything is sent, naming it and the `analyze` it needs (in TypeScript, such a payload does not compile when `analyze` is written out or left out).
 
@@ -1331,7 +1325,7 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 
 **Breaking:** `searchYouTube()` returns YouTube's own search results by default, without AI: the same request and the same `ListYouTubeSearchResult` as [`listYouTubeSearch()`](#10b-youtube-search-results-and-a-channels-videos-without-ai), with its filters and a `cursor` for the next page. The AI search, with the videos analysed and ranked against the query, now needs `analyze: true`. The API does not change: `POST /v1/youtube/search` still runs the AI search when `analyze` is left out, and the SDK now sends `analyze` explicitly, `true` or `false`.
 
-**Migration:** code that used `searchYouTube()` for the AI search passes `analyze: true`. Nothing else changes: same options, same `SearchYouTubeResult`, partial results included.
+**Migration:** code that used `searchYouTube()` for the AI search passes `analyze: true`. The call keeps the same options and the same `SearchYouTubeResult`, partial results included.
 
 ```ts
 // 3.x
@@ -1343,7 +1337,18 @@ const ranked = await vn.searchYouTube({ query: 'how to deploy a Node.js app', fo
 
 - **Typed by `analyze`:** with `analyze: true`, TypeScript types the answer as a `SearchYouTubeResult`; without it, or with `analyze: false`, as a `ListYouTubeSearchResult`; with `analyze` set from a `boolean` variable, as either one. New payload types `SearchYouTubeAIPayload`, `SearchYouTubeListPayload` and `SearchYouTubeFlagPayload`. A 3.x call that uses AI parameters without `analyze: true` no longer compiles.
 - **Checked before anything is sent:** a parameter of the other search (one that is neither `undefined` nor `null`, so `use_enhanced_search: false` counts) throws `VidNavigatorError`, with one message naming every such parameter and the `analyze` they need, e.g. `'start_year, duration need analyze: true (the AI search)'` or `'cursor needs analyze: false (the search without AI)'`. `use_enhanced_search`, `start_year`, `end_year`, `duration` and `focus: 'recency'` / `'brevity'` need `analyze: true`; `upload_date`, `include_shorts`, `type`, `length`, `features`, `country` and `cursor` work without AI only. `analyze: true` without `query` throws as well.
-- **Unchanged:** `listYouTubeSearch()` (not deprecated), `listYouTubeLive()` and `listYouTubeChannelVideos()`. The deprecated `searchVideos()` still runs the AI search: it now sends `analyze: true`.
+- **Unchanged:** `listYouTubeSearch()`, `listYouTubeLive()` and `listYouTubeChannelVideos()`.
+
+**Removed:** everything 3.x marked deprecated, so 4.0 starts clean. There are no deprecation warnings left.
+
+| Removed in 4.0 | Use instead |
+|---|---|
+| `searchVideos(payload)` | `searchYouTube({ ...payload, analyze: true })` |
+| `getYouTubeTranscript(payload)` | `getTranscript(payload)` |
+| `detail` in the input of `watch()`, `watch.submit()` and `watchVideo()`, and the `WatchDetail` type | Nothing: the API ignores it, leave it out |
+| `error_message` on `TikTokProfileTask`, `TikTokSearchTask` and `TikTokLiveSearchTask` | `error.message`, next to `error.error` (the code) and `error.http_status` |
+| `statement_query` on `TweetStatement` | Nothing: it was never part of the API and was always `undefined` |
+| `usage.videoTranscripts`, `youtubeTranscripts`, `videoSearches`, `videoAnalyses`, `videoSceneAnalyses` and `videoUploads` in `getUsage()` | The counters the API sends: `standardRequest`, `residentialRequest`, `searchRequest`, `analysisRequest`, `sceneAnalysisHour`, `transcriptionHour`, `watchHour`, `liveTranscriptionHour`, `frameAnalysis` |
 
 ## What's new in 3.7.0
 

@@ -64,9 +64,7 @@ console.log('SDK_VERSION export:', vn.SDK_VERSION);
 const checks = [
   ['VidNavigatorClient', typeof vn.VidNavigatorClient === 'function'],
   ['getTranscript', typeof vn.VidNavigatorClient.prototype.getTranscript === 'function'],
-  ['getYouTubeTranscript (deprecated alias)', typeof vn.VidNavigatorClient.prototype.getYouTubeTranscript === 'function'],
   ['searchYouTube', typeof vn.VidNavigatorClient.prototype.searchYouTube === 'function'],
-  ['searchVideos (deprecated alias)', typeof vn.VidNavigatorClient.prototype.searchVideos === 'function'],
   ['listYouTubeSearch', typeof vn.VidNavigatorClient.prototype.listYouTubeSearch === 'function'],
   ['listYouTubeChannelVideos', typeof vn.VidNavigatorClient.prototype.listYouTubeChannelVideos === 'function'],
   ['listYouTubeLive', typeof vn.VidNavigatorClient.prototype.listYouTubeLive === 'function'],

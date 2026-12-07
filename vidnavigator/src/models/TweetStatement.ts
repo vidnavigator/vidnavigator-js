@@ -46,7 +46,6 @@ export type TweetAuthority =
 
 export interface TweetStatementJSON {
   final_statement?: string;
-  statement_query?: string;
   detailed_analysis?: string;
   topics?: string[];
   entities?: string[];
@@ -65,8 +64,6 @@ export interface TweetStatementJSON {
 
 export class TweetStatement {
   final_statement?: string;
-  /** @deprecated Not part of the API contract and not returned by the async endpoint; always undefined. */
-  statement_query?: string;
   detailed_analysis?: string;
   topics?: string[];
   entities?: string[];
