@@ -12,3 +12,4 @@ export * from './TweetStatement';
 export * from './VideoInfo';
 export * from './Usage';
 export * from './Watch';
+export * from './YouTube';

@@ -681,6 +681,42 @@ const USAGE_DATA_JSON = {
   assert(fsr.places === undefined, 'FileSearchResult.places absent stays undefined');
 }
 
+// --- YouTube lists without AI: YouTubeListedVideo / YouTubeChannel ---
+{
+  const video = sdk.YouTubeListedVideo.fromJSON({
+    id: 'HINeyiUpecg', title: 'Live news', url: 'https://www.youtube.com/watch?v=HINeyiUpecg',
+    thumbnail: 'https://i.ytimg.com/vi/HINeyiUpecg/hqdefault.jpg', description: 'The latest news',
+    duration: 313, views: 3800000, published_text: '3 days ago',
+    channel: 'FRANCE 24', channel_id: 'UCCCPCZNChQdGa9EkATeye4g', channel_url: 'https://www.youtube.com/@FRANCE24',
+    is_short: false, is_live: false, is_upcoming: false,
+  });
+  assert(video instanceof sdk.YouTubeListedVideo, 'YouTubeListedVideo.fromJSON returns YouTubeListedVideo');
+  assert(video.id === 'HINeyiUpecg' && video.url.endsWith('HINeyiUpecg') && video.title === 'Live news', 'YouTubeListedVideo id / url / title');
+  assert(video.duration === 313 && video.views === 3800000 && video.published_text === '3 days ago', 'YouTubeListedVideo duration / views / published_text');
+  assert(video.channel === 'FRANCE 24' && video.channel_id.startsWith('UC') && video.channel_url.includes('@FRANCE24'), 'YouTubeListedVideo channel fields');
+  assert(video.description === 'The latest news' && video.thumbnail.startsWith('https://'), 'YouTubeListedVideo description / thumbnail');
+  assert(video.is_short === false && video.is_live === false && video.is_upcoming === false, 'YouTubeListedVideo flags');
+
+  // A Short found by a search, a live broadcast: what YouTube does not show stays absent.
+  const short = sdk.YouTubeListedVideo.fromJSON({ id: 's1', url: 'https://www.youtube.com/shorts/s1', title: 'A Short', views: 1200, is_short: true, is_live: false, is_upcoming: false });
+  assert(short.is_short === true && !('duration' in short) && !('channel' in short), 'YouTubeListedVideo: a Short has no duration and no channel');
+  const live = sdk.YouTubeListedVideo.fromJSON({ id: 'l1', url: 'https://www.youtube.com/watch?v=l1', live_viewers: 5400, published_text: 'Streamed 2 hours ago', is_short: false, is_live: true, is_upcoming: false });
+  assert(live.is_live === true && live.live_viewers === 5400 && !('views' in live) && !('duration' in live), 'YouTubeListedVideo: a live broadcast has live_viewers, no views or duration');
+  assert(JSON.stringify(short) === JSON.stringify({ id: 's1', url: 'https://www.youtube.com/shorts/s1', title: 'A Short', views: 1200, is_short: true, is_live: false, is_upcoming: false }), 'YouTubeListedVideo serializes without absent fields');
+  const sparse = sdk.YouTubeListedVideo.fromJSON({ id: 'x', url: 'https://www.youtube.com/watch?v=x' });
+  assert(sparse.is_short === false && sparse.is_live === false && sparse.is_upcoming === false, 'YouTubeListedVideo flags default to false');
+
+  const channel = sdk.YouTubeChannel.fromJSON({
+    id: 'UCCCPCZNChQdGa9EkATeye4g', title: 'FRANCE 24', handle: '@FRANCE24', url: 'https://www.youtube.com/@FRANCE24',
+    thumbnail: 'https://yt3.ggpht.com/avatar.jpg', subscriber_count: 8800000, video_count: 151000,
+  });
+  assert(channel instanceof sdk.YouTubeChannel, 'YouTubeChannel.fromJSON returns YouTubeChannel');
+  assert(channel.id === 'UCCCPCZNChQdGa9EkATeye4g' && channel.title === 'FRANCE 24' && channel.handle === '@FRANCE24', 'YouTubeChannel id / title / handle');
+  assert(channel.subscriber_count === 8800000 && channel.video_count === 151000 && channel.thumbnail.includes('avatar'), 'YouTubeChannel counters / thumbnail');
+  const bare = sdk.YouTubeChannel.fromJSON({ id: 'UC1234567890123456789012' });
+  assert(Object.keys(bare).join() === 'id', 'YouTubeChannel: absent fields stay absent');
+}
+
 // --- Error classes ---
 {
   const errors = [
@@ -737,6 +773,7 @@ const USAGE_DATA_JSON = {
     'startTikTokLiveTranscription', 'listTikTokLiveTranscriptions', 'getTikTokLiveTranscription',
     'stopTikTokLiveTranscription', 'streamTikTokLiveTranscriptionEvents',
     'getTranscript', 'searchYouTube',
+    'listYouTubeSearch', 'listYouTubeChannelVideos',
     'searchVideos', 'searchFiles',
     'getUsage', 'healthCheck',
   ];
@@ -2792,6 +2829,124 @@ async function runLiveEventStreamTests() {
   assert(sdk.tiktokLiveTranscriptionEventFromJSON('unknown', 7, { session_id: S1 }) === undefined && sdk.tiktokLiveTranscriptionEventFromJSON('final', 7, null) === undefined, 'tiktokLiveTranscriptionEventFromJSON: unknown name or no object gives undefined');
 }
 
+// --- YouTube lists without AI: listYouTubeSearch / listYouTubeChannelVideos ---
+async function runYouTubeListTests() {
+  const client = new sdk.VidNavigatorClient({ apiKey: 'test-key' });
+  const http = makeHttpStub(client);
+  const usage = { charges: [], total_credits: 0, credits_remaining_after: 100 };
+  const videoJSON = {
+    id: 'HINeyiUpecg', title: 'Live news', url: 'https://www.youtube.com/watch?v=HINeyiUpecg',
+    duration: 313, views: 3400, published_text: '3 days ago', channel: 'FRANCE 24',
+    channel_id: 'UCCCPCZNChQdGa9EkATeye4g', channel_url: 'https://www.youtube.com/@FRANCE24',
+    is_short: false, is_live: false, is_upcoming: false,
+  };
+  const shortJSON = { id: 's1', url: 'https://www.youtube.com/shorts/s1', title: 'A Short', is_short: true, is_live: false, is_upcoming: false };
+  const sentBody = () => {
+    const data = http.last().data;
+    return typeof data === 'string' ? JSON.parse(data) : data;
+  };
+
+  // --- listYouTubeSearch: the body, then the parsed answer ---
+  http.on('POST /youtube/search', [200, {
+    status: 'success',
+    data: { results: [videoJSON, shortJSON], query: 'france news', total_found: 2, next_cursor: 'c-page-2' },
+    usage,
+  }]);
+  const page1 = await client.listYouTubeSearch({
+    query: 'france news', max_results: 2, upload_date: 'week', focus: 'popularity', include_shorts: false, include_usage: true,
+  });
+  {
+    const call = http.last();
+    assert(call.method === 'POST' && call.url === '/youtube/search', 'listYouTubeSearch posts /youtube/search');
+    assert(JSON.stringify(sentBody()) === JSON.stringify({
+      query: 'france news', max_results: 2, upload_date: 'week', focus: 'popularity', include_shorts: false, include_usage: true, analyze: false,
+    }), `listYouTubeSearch sends every given field with analyze: false (${JSON.stringify(sentBody())})`);
+  }
+  assert(page1.results.length === 2 && page1.results.every((v) => v instanceof sdk.YouTubeListedVideo), 'listYouTubeSearch parses results as YouTubeListedVideo');
+  assert(page1.results[0].views === 3400 && page1.results[0].channel === 'FRANCE 24' && page1.results[1].is_short === true, 'listYouTubeSearch result fields');
+  assert(page1.query === 'france news' && page1.total_found === 2 && page1.next_cursor === 'c-page-2', 'listYouTubeSearch query / total_found / next_cursor');
+  assert(page1.usage instanceof sdk.UsageBlock && page1.usage.credits_remaining_after === 100, 'listYouTubeSearch parses usage as UsageBlock');
+
+  // Only the fields given are sent: no defaults filled in, undefined left out, analyze always false.
+  await client.listYouTubeSearch({ query: 'france news', focus: undefined, max_results: undefined });
+  assert(JSON.stringify(sentBody()) === JSON.stringify({ query: 'france news', analyze: false }), `listYouTubeSearch sends only the given fields (${JSON.stringify(sentBody())})`);
+  await client.listYouTubeSearch({ query: 'france news', analyze: true });
+  assert(sentBody().analyze === false, 'listYouTubeSearch always sends analyze: false');
+
+  // The next page: the cursor alone, and the end of the list.
+  http.on('POST /youtube/search', [200, { status: 'success', data: { results: [videoJSON], query: 'france news', total_found: 1, next_cursor: null } }]);
+  const page2 = await client.listYouTubeSearch({ cursor: 'c-page-2' });
+  assert(JSON.stringify(sentBody()) === JSON.stringify({ cursor: 'c-page-2', analyze: false }), 'listYouTubeSearch with a cursor sends the cursor alone');
+  assert(page2.next_cursor === null && page2.usage === undefined, 'listYouTubeSearch: next_cursor null at the end, no usage when not asked');
+  http.on('POST /youtube/search', [200, { status: 'success', data: { results: [], query: 'nothing', total_found: 0 } }]);
+  const empty = await client.listYouTubeSearch({ query: 'nothing' });
+  assert(empty.results.length === 0 && empty.next_cursor === null, 'listYouTubeSearch: no results, next_cursor null when the API leaves it out');
+
+  // --- listYouTubeChannelVideos ---
+  http.on('POST /youtube/channel', [200, {
+    status: 'success',
+    data: {
+      channel: { id: 'UCCCPCZNChQdGa9EkATeye4g', title: 'FRANCE 24', handle: '@FRANCE24', url: 'https://www.youtube.com/@FRANCE24', subscriber_count: 8800000, video_count: 151000 },
+      videos: [videoJSON],
+      total_found: 1,
+      next_cursor: 'ch-page-2',
+    },
+    usage,
+  }]);
+  const channelPage = await client.listYouTubeChannelVideos({ channel: '@FRANCE24', sort: 'popular', max_results: 1, include_usage: true });
+  {
+    const call = http.last();
+    assert(call.method === 'POST' && call.url === '/youtube/channel', 'listYouTubeChannelVideos posts /youtube/channel');
+    assert(JSON.stringify(sentBody()) === JSON.stringify({ channel: '@FRANCE24', sort: 'popular', max_results: 1, include_usage: true }), `listYouTubeChannelVideos sends the given fields (${JSON.stringify(sentBody())})`);
+    assert(!('analyze' in sentBody()), 'listYouTubeChannelVideos sends no analyze field');
+  }
+  assert(channelPage.channel instanceof sdk.YouTubeChannel && channelPage.channel.handle === '@FRANCE24' && channelPage.channel.subscriber_count === 8800000, 'listYouTubeChannelVideos parses channel as YouTubeChannel');
+  assert(channelPage.videos.length === 1 && channelPage.videos[0] instanceof sdk.YouTubeListedVideo && channelPage.videos[0].duration === 313, 'listYouTubeChannelVideos parses videos as YouTubeListedVideo');
+  assert(channelPage.total_found === 1 && channelPage.next_cursor === 'ch-page-2', 'listYouTubeChannelVideos total_found / next_cursor');
+  assert(channelPage.usage instanceof sdk.UsageBlock, 'listYouTubeChannelVideos parses usage as UsageBlock');
+  await client.listYouTubeChannelVideos({ channel: 'https://www.youtube.com/@FRANCE24', sort: undefined });
+  assert(JSON.stringify(sentBody()) === JSON.stringify({ channel: 'https://www.youtube.com/@FRANCE24' }), 'listYouTubeChannelVideos sends only the given fields');
+  await client.listYouTubeChannelVideos({ cursor: 'ch-page-2' });
+  assert(JSON.stringify(sentBody()) === JSON.stringify({ cursor: 'ch-page-2' }), 'listYouTubeChannelVideos with a cursor sends the cursor alone');
+
+  // --- Local validation: nothing is sent without query / channel or cursor ---
+  const before = http.calls.length;
+  for (const bad of [undefined, {}, { query: '' }, { query: '   ' }, { cursor: '' }, { max_results: 5, focus: 'popularity' }]) {
+    const err = await client.listYouTubeSearch(bad).catch((e) => e);
+    assert(err instanceof sdk.VidNavigatorError && !(err instanceof sdk.BadRequestError) && err.message.includes('query') && err.message.includes('cursor'), `listYouTubeSearch refuses ${JSON.stringify(bad)} locally`);
+  }
+  for (const bad of [undefined, {}, { channel: '' }, { cursor: '' }, { sort: 'latest' }]) {
+    const err = await client.listYouTubeChannelVideos(bad).catch((e) => e);
+    assert(err instanceof sdk.VidNavigatorError && err.message.includes('channel') && err.message.includes('cursor'), `listYouTubeChannelVideos refuses ${JSON.stringify(bad)} locally`);
+  }
+  assert(http.calls.length === before, 'refused YouTube list calls never reach the API');
+
+  // --- Errors: by HTTP status, with the API's code in error_code ---
+  const cases = [
+    ['listYouTubeChannelVideos 404 channel_not_found', 'POST /youtube/channel', () => client.listYouTubeChannelVideos({ channel: '@nobody-here' }), 404, { status: 'error', error: 'channel_not_found', message: 'No YouTube channel at this address.' }, sdk.NotFoundError],
+    ['listYouTubeChannelVideos 400 invalid_channel', 'POST /youtube/channel', () => client.listYouTubeChannelVideos({ channel: 'https://www.youtube.com/watch?v=HINeyiUpecg' }), 400, { status: 'error', error: 'invalid_channel', message: 'Not a channel address.' }, sdk.BadRequestError],
+    ['listYouTubeChannelVideos 400 invalid_cursor', 'POST /youtube/channel', () => client.listYouTubeChannelVideos({ cursor: 'c-page-2' }), 400, { status: 'error', error: 'invalid_cursor', message: 'This cursor does not belong to this endpoint.' }, sdk.BadRequestError],
+    ['listYouTubeChannelVideos 502 youtube_unavailable', 'POST /youtube/channel', () => client.listYouTubeChannelVideos({ channel: '@FRANCE24' }), 502, { status: 'error', error: 'youtube_unavailable', message: 'YouTube did not answer. Retry later.' }, sdk.ServerError],
+    ['listYouTubeChannelVideos 402 insufficient_credits', 'POST /youtube/channel', () => client.listYouTubeChannelVideos({ channel: '@FRANCE24' }), 402, { status: 'error', error: 'insufficient_credits', message: 'Not enough credits.' }, sdk.InsufficientCreditsError],
+    ['listYouTubeSearch 400 invalid_cursor', 'POST /youtube/search', () => client.listYouTubeSearch({ cursor: 'ch-page-2' }), 400, { status: 'error', error: 'invalid_cursor', message: 'This cursor does not belong to this endpoint.' }, sdk.BadRequestError],
+    ['listYouTubeSearch 400 invalid_parameter', 'POST /youtube/search', () => client.listYouTubeSearch({ query: 'q', focus: 'recency' }), 400, { status: 'error', error: 'invalid_parameter', message: 'focus must be relevance or popularity.' }, sdk.BadRequestError],
+    ['listYouTubeSearch 502 youtube_unavailable', 'POST /youtube/search', () => client.listYouTubeSearch({ query: 'q' }), 502, { status: 'error', error: 'youtube_unavailable', message: 'YouTube did not answer. Retry later.' }, sdk.ServerError],
+    ['listYouTubeSearch 402 insufficient_credits', 'POST /youtube/search', () => client.listYouTubeSearch({ query: 'q' }), 402, { status: 'error', error: 'insufficient_credits', message: 'Not enough credits.' }, sdk.InsufficientCreditsError],
+  ];
+  for (const [label, key, call, status, data, Cls] of cases) {
+    http.on(key, [status, data]);
+    const e = await call().then(() => null, (err) => err);
+    assert(e instanceof Cls, `${label} throws ${Cls.name}`, e && `${e.name}: ${e.message}`);
+    if (e) {
+      assert(e.status_code === status && e.error_code === data.error, `${label} carries status_code / error_code`);
+      assert(e.message.includes(data.message) && e.error_message === data.message, `${label} carries the API message`);
+    }
+  }
+  http.on('POST /youtube/search', [402, { status: 'error', error: 'insufficient_credits', message: 'Not enough credits.' }]);
+  const noCredits = await client.listYouTubeSearch({ query: 'q' }).catch((e) => e);
+  assert(noCredits instanceof sdk.PaymentRequiredError && noCredits.status === undefined, 'listYouTubeSearch 402 throws, never a partial result');
+}
+
 async function runUsageTests() {
   const client = new sdk.VidNavigatorClient({ apiKey: 'test-key' });
   client.request = async (method, url) => {
@@ -2818,6 +2973,7 @@ runClientMethodTests()
   .then(runScenesTests)
   .then(runPollingTests)
   .then(runErrorMappingTests)
+  .then(runYouTubeListTests)
   .then(() => process.exit(summary()))
   .catch((e) => {
     fail('client method tests', e.stack || e.message);
