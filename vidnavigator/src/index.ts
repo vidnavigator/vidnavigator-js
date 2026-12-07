@@ -96,6 +96,12 @@ export const SDK_VERSION = '3.6.0';
  */
 const LIVE_ROOM_TIMEOUT_MS = 120_000;
 
+/**
+ * A YouTube list of up to 300 videos reads several YouTube pages, and the API answers within a minute
+ * at worst. A shorter configured axios timeout is raised to this for those calls only.
+ */
+const YOUTUBE_LIST_TIMEOUT_MS = 60_000;
+
 //region --- Interfaces ---
 export interface SDKConfig {
   apiKey: string;
@@ -1668,7 +1674,7 @@ export class VidNavigatorClient {
         total_found: number;
         next_cursor?: string | null;
       }>
-    >('POST', '/youtube/search', body);
+    >('POST', '/youtube/search', body, undefined, undefined, YOUTUBE_LIST_TIMEOUT_MS);
 
     return {
       results: (response.data.results ?? []).map(YouTubeListedVideo.fromJSON),
@@ -1704,7 +1710,7 @@ export class VidNavigatorClient {
         total_found: number;
         next_cursor?: string | null;
       }>
-    >('POST', '/youtube/channel', youtubeListBody(payload, 'channel'));
+    >('POST', '/youtube/channel', youtubeListBody(payload, 'channel'), undefined, undefined, YOUTUBE_LIST_TIMEOUT_MS);
 
     return {
       channel: YouTubeChannel.fromJSON(response.data.channel),

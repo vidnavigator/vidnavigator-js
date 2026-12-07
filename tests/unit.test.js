@@ -2831,6 +2831,21 @@ async function runLiveEventStreamTests() {
 
 // --- YouTube lists without AI: listYouTubeSearch / listYouTubeChannelVideos ---
 async function runYouTubeListTests() {
+  // The timeout is raised to 60 s for these calls only, and never lowered.
+  {
+    const seen = [];
+    const reply = { status: 'success', data: { results: [], videos: [], channel: { id: 'UCCCPCZNChQdGa9EkATeye4g' }, query: 'q', total_found: 0, next_cursor: null } };
+    const real = new sdk.VidNavigatorClient({ apiKey: 'k', axiosConfig: { timeout: 30000 } });
+    real.client.request = async (config) => { seen.push(config.timeout); return { data: reply }; };
+    await real.listYouTubeSearch({ query: 'q' });
+    await real.listYouTubeChannelVideos({ channel: '@FRANCE24' });
+    real.client.defaults.timeout = 300000;
+    await real.listYouTubeChannelVideos({ channel: '@FRANCE24' });
+    real.client.defaults.timeout = 0;
+    await real.listYouTubeSearch({ query: 'q' });
+    assert(seen[0] === 60000 && seen[1] === 60000 && seen[2] === 300000 && seen[3] === undefined, `YouTube list timeout raised, never lowered (${seen})`);
+  }
+
   const client = new sdk.VidNavigatorClient({ apiKey: 'test-key' });
   const http = makeHttpStub(client);
   const usage = { charges: [], total_credits: 0, credits_remaining_after: 100 };
