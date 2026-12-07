@@ -88,7 +88,7 @@ export type { FetchLike, FetchLikeResponse, FetchLikeReader } from './sse';
 export type { TaskStatus, PollableTask, PollOptions, JobOperation, SubmitOptions, RunOptions, JobInfo } from './jobs';
 
 /** SDK version (keep in sync with package.json) */
-export const SDK_VERSION = '3.6.0';
+export const SDK_VERSION = '3.7.0';
 
 /**
  * A LIVE room usually answers in 1-5 s, up to ~30 s when the API has to open a TikTok page, and two
@@ -97,8 +97,9 @@ export const SDK_VERSION = '3.6.0';
 const LIVE_ROOM_TIMEOUT_MS = 120_000;
 
 /**
- * A YouTube list of up to 300 videos reads several YouTube pages, and the API answers within a minute
- * at worst. A shorter configured axios timeout is raised to this for those calls only.
+ * A YouTube list (a search, a live search, or up to 300 videos of a channel) reads several YouTube
+ * pages, and the API answers within a minute at worst. A shorter configured axios timeout is raised
+ * to this for those calls only.
  */
 const YOUTUBE_LIST_TIMEOUT_MS = 60_000;
 
@@ -378,6 +379,28 @@ export type YouTubeUploadDate = 'hour' | 'today' | 'week' | 'month' | 'year';
 /** Order of a channel's videos: newest first (`latest`), most viewed first (`popular`) or oldest first (`oldest`). */
 export type YouTubeChannelSort = 'latest' | 'popular' | 'oldest';
 
+/** Which search results: Shorts mixed in as YouTube shows them (`all`), no Shorts (`videos`) or Shorts only (`shorts`). */
+export type YouTubeSearchType = 'all' | 'videos' | 'shorts';
+
+/** Length of the videos: under 3 minutes (`short`), 3 to 20 minutes (`medium`) or over 20 minutes (`long`). */
+export type YouTubeLength = 'short' | 'medium' | 'long';
+
+/**
+ * A feature a video must have: `hd`, `4k`, `subtitles` (subtitles or closed captions),
+ * `creative_commons`, `360`, `vr180`, `3d`, `hdr`, `location` or `purchased`.
+ */
+export type YouTubeFeature =
+  | 'hd'
+  | '4k'
+  | 'subtitles'
+  | 'creative_commons'
+  | '360'
+  | 'vr180'
+  | '3d'
+  | 'hdr'
+  | 'location'
+  | 'purchased';
+
 /** Payload of {@link VidNavigatorClient.listYouTubeSearch}: `query`, or the `cursor` of a previous call. */
 export type ListYouTubeSearchPayload = {
   /** What to search for. Required, except with `cursor`. */
@@ -389,12 +412,44 @@ export type ListYouTubeSearchPayload = {
   focus?: YouTubeListFocus;
   /** Default true. `false` leaves Shorts out of the results. */
   include_shorts?: boolean;
+  /**
+   * Default `all`: Shorts mixed in, as YouTube shows them. `videos` leaves Shorts out, `shorts`
+   * searches Shorts only (refused with `include_shorts: false`).
+   */
+  type?: YouTubeSearchType;
+  /** `short` under 3 minutes, `medium` 3 to 20 minutes, `long` over 20 minutes. */
+  length?: YouTubeLength;
+  /** Only videos that have all these features, e.g. `['hd', 'subtitles']`. */
+  features?: YouTubeFeature[];
+  /**
+   * The country the search is made from, as a lowercase two-letter code (ISO 3166-1 alpha-2:
+   * `'ca'`, `'fr'`, `'jp'`, ...): YouTube ranks its results for that country. Default `'us'`.
+   * A code the API does not accept throws `BadRequestError`.
+   */
+  country?: string;
   /** The `next_cursor` of the previous call, for the next results. The query and the filters travel in it. */
   cursor?: string;
   include_usage?: boolean;
 };
 
-/** Answer of {@link VidNavigatorClient.listYouTubeSearch}. */
+/** Payload of {@link VidNavigatorClient.listYouTubeLive}: `query`, or the `cursor` of a previous call. */
+export type ListYouTubeLivePayload = {
+  /** What to search for. Required, except with `cursor`. */
+  query?: string;
+  /** 1 to 100, default 20. */
+  max_results?: number;
+  /** Default `relevance` (YouTube's order); `popularity` puts the most viewed first. */
+  focus?: YouTubeListFocus;
+  /** Only broadcasts that have all these features, e.g. `['hd']`. */
+  features?: YouTubeFeature[];
+  /** The country the search is made from (lowercase two-letter code, as in `listYouTubeSearch`). Default `'us'`. */
+  country?: string;
+  /** The `next_cursor` of the previous call, for the next broadcasts. The query and the filters travel in it. */
+  cursor?: string;
+  include_usage?: boolean;
+};
+
+/** Answer of {@link VidNavigatorClient.listYouTubeSearch} and {@link VidNavigatorClient.listYouTubeLive}. */
 export type ListYouTubeSearchResult = {
   /** In YouTube's order, or most viewed first with `focus: 'popularity'`. */
   results: YouTubeListedVideo[];
@@ -1657,16 +1712,47 @@ export class VidNavigatorClient {
    * video as YouTube lists it, with its title, length, views, age and channel, and Shorts and live
    * broadcasts flagged. Up to 100 results per call (`max_results`, default 20).
    *
+   * Filters: `upload_date`, `type` (`'all'`, `'videos'` without Shorts, `'shorts'` Shorts only),
+   * `length` (`'short'`, `'medium'`, `'long'`), `features` (all must match) and `include_shorts`.
+   * `country` sets the country the search is made from (default `'us'`).
+   *
    * For the next results, pass `next_cursor` back as `cursor` (the query and the filters
    * travel in it). `next_cursor` is `null` when YouTube has no more; a page can hold fewer
    * results than `max_results` while it is set. A video can occasionally come back on a later page.
    *
-   * Needs `query` or `cursor`. Only the fields you give are sent. A cursor from another call or
-   * altered throws `BadRequestError` (`error_code` `invalid_cursor`); `ServerError` with `error_code`
-   * `youtube_unavailable` (HTTP 502) means YouTube did not answer: retry later.
+   * Needs `query` or `cursor`. Only the fields you give are sent. A value the API does not accept
+   * (an unknown `country`, `type: 'shorts'` with `include_shorts: false`...) throws `BadRequestError`
+   * (`error_code` `invalid_parameter`); a cursor from another call or altered throws `BadRequestError`
+   * (`error_code` `invalid_cursor`); `ServerError` with `error_code` `youtube_unavailable` (HTTP 502)
+   * means YouTube did not answer: retry later.
    */
   async listYouTubeSearch(payload: ListYouTubeSearchPayload): Promise<ListYouTubeSearchResult> {
     const body = { ...youtubeListBody(payload, 'query'), analyze: false };
+    return this.listYouTubeResults('/youtube/search', body);
+  }
+
+  /**
+   * YouTube broadcasts live now for a query, without AI (`POST /youtube/live/search`): each one as
+   * YouTube lists it, with `is_live: true` and `live_viewers` (the people watching now), and no
+   * `duration` or `published_text`. Up to 100 per call (`max_results`, default 20), in YouTube's
+   * order or most viewed first (`focus: 'popularity'`). `features` and `country` work as in
+   * {@link VidNavigatorClient.listYouTubeSearch}.
+   *
+   * For the next broadcasts, pass `next_cursor` back as `cursor` (the query and the filters travel
+   * in it). `next_cursor` is `null` when YouTube has no more.
+   *
+   * Needs `query` or `cursor`. Only the fields you give are sent: `type`, `length`, `upload_date`
+   * and `include_shorts` do not apply to live broadcasts and the API refuses them with
+   * `BadRequestError`. A cursor from `listYouTubeSearch` or altered throws `BadRequestError`
+   * (`error_code` `invalid_cursor`); `ServerError` with `error_code` `youtube_unavailable`
+   * (HTTP 502) means YouTube did not answer: retry later.
+   */
+  async listYouTubeLive(payload: ListYouTubeLivePayload): Promise<ListYouTubeSearchResult> {
+    return this.listYouTubeResults('/youtube/live/search', youtubeListBody(payload, 'query'));
+  }
+
+  /** Posts a YouTube search body and parses the answer shared by `listYouTubeSearch` and `listYouTubeLive`. */
+  private async listYouTubeResults(url: string, body: Record<string, unknown>): Promise<ListYouTubeSearchResult> {
     const response = await this.request<
       ApiSuccessResponse<{
         results?: YouTubeListedVideoJSON[];
@@ -1674,7 +1760,7 @@ export class VidNavigatorClient {
         total_found: number;
         next_cursor?: string | null;
       }>
-    >('POST', '/youtube/search', body, undefined, undefined, YOUTUBE_LIST_TIMEOUT_MS);
+    >('POST', url, body, undefined, undefined, YOUTUBE_LIST_TIMEOUT_MS);
 
     return {
       results: (response.data.results ?? []).map(YouTubeListedVideo.fromJSON),
