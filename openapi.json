@@ -3884,7 +3884,7 @@
     "/youtube/search": {
       "post": {
         "summary": "Search YouTube for videos",
-        "description": "Search YouTube for videos using AI analysis and ranking with optional filters.\n\n**Process:**\n1. Search for relevant videos\n2. AI analysis of video content and transcripts\n3. Intelligent ranking based on query relevance\n4. Structured results with rich metadata\n\nSet `include_usage=true` to receive the `usage` block, with the request's token counts.\n\n**Partial results:** if credits run out mid-search, the endpoint returns HTTP `402` with `status: \"partial\"`, the videos analyzed so far in `data.results`, and `error_code: \"insufficient_credits_video_search\"`.",
+        "description": "Search YouTube for videos, in one of two ways.\n\n**With AI analysis (`analyze=true`, the default):**\n1. Search for relevant videos\n2. AI analysis of video content and transcripts\n3. Intelligent ranking based on query relevance\n4. Structured results with rich metadata\n\n**Without AI (`analyze=false`):** YouTube's own results, as YouTube lists them (`YouTubeListedVideo`): title, length, views, age, channel, and Shorts and live broadcasts flagged. Up to 100 results per call (`max_results`, default 20). `data.next_cursor` gets the next results: send it back as `cursor` with `analyze=false`; it is `null` when YouTube has no more. YouTube may return a video again on a later page. With `analyze=false`, `upload_date` and `include_shorts` filter the results; `start_year`, `end_year`, `duration` and `use_enhanced_search` are refused, and `focus` takes `relevance` or `popularity`.\n\nSet `include_usage=true` to receive the `usage` block, with the request's token counts.\n\n**Partial results:** if credits run out mid-search, the endpoint returns HTTP `402` with `status: \"partial\"`, the videos analyzed so far in `data.results`, and `error_code: \"insufficient_credits_video_search\"`.",
         "operationId": "searchYouTube",
         "tags": [
           "Search"
@@ -3895,14 +3895,16 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "query"
-                ],
                 "properties": {
                   "query": {
                     "type": "string",
-                    "description": "Search query",
+                    "description": "Search query. Required, except with `cursor`.",
                     "example": "What are the best practices for React development?"
+                  },
+                  "analyze": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "`true`: analyse and rank the videos with AI. `false`: list YouTube's own results, without AI, with `cursor` pagination."
                   },
                   "use_enhanced_search": {
                     "type": "boolean",
@@ -3928,7 +3930,7 @@
                       "brevity"
                     ],
                     "default": "relevance",
-                    "description": "What comes first among the videos that match the query: the best matches (`relevance`), the most recent (`recency`), the most viewed (`popularity`) or the shortest (`brevity`). With a value other than `relevance`, `explanation` is empty."
+                    "description": "What comes first among the videos that match the query: the best matches (`relevance`), the most recent (`recency`), the most viewed (`popularity`) or the shortest (`brevity`). With a value other than `relevance`, `explanation` is empty. With `analyze=false`: `relevance` (YouTube's order) or `popularity` (most viewed first)."
                   },
                   "duration": {
                     "type": "integer",
@@ -3938,8 +3940,29 @@
                   "max_results": {
                     "type": "integer",
                     "minimum": 1,
-                    "description": "Maximum number of videos to analyse and return. When omitted, defaults to your plan's limit; higher values are clamped to it.",
+                    "description": "With `analyze=true`: maximum number of videos to analyse and return; when omitted, defaults to your plan's limit, and higher values are clamped to it. With `analyze=false`: from 1 to 100, default 20.",
                     "example": 2
+                  },
+                  "upload_date": {
+                    "type": "string",
+                    "enum": [
+                      "hour",
+                      "today",
+                      "week",
+                      "month",
+                      "year"
+                    ],
+                    "description": "With `analyze=false`: only videos uploaded in the last hour, today, this week, this month or this year.",
+                    "example": "hour"
+                  },
+                  "include_shorts": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "With `analyze=false`: `false` leaves Shorts out of the results."
+                  },
+                  "cursor": {
+                    "type": "string",
+                    "description": "With `analyze=false`: the `next_cursor` of the previous call, for the next results. The query and filters travel in it."
                   },
                   "include_usage": {
                     "type": "boolean",
@@ -3966,24 +3989,53 @@
                       ]
                     },
                     "data": {
-                      "type": "object",
-                      "properties": {
-                        "results": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/VideoSearchResult"
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "results": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/VideoSearchResult"
+                              }
+                            },
+                            "query": {
+                              "type": "string"
+                            },
+                            "total_found": {
+                              "type": "integer"
+                            },
+                            "explanation": {
+                              "type": "string"
+                            }
+                          },
+                          "title": "Analyzed results (analyze=true)"
+                        },
+                        {
+                          "title": "Listed results (analyze=false)",
+                          "type": "object",
+                          "properties": {
+                            "results": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/YouTubeListedVideo"
+                              }
+                            },
+                            "query": {
+                              "type": "string"
+                            },
+                            "total_found": {
+                              "type": "integer",
+                              "description": "Number of results in this answer."
+                            },
+                            "next_cursor": {
+                              "type": "string",
+                              "nullable": true,
+                              "description": "Send it as `cursor`, with `analyze=false`, for the next results; `null` when YouTube has no more."
+                            }
                           }
-                        },
-                        "query": {
-                          "type": "string"
-                        },
-                        "total_found": {
-                          "type": "integer"
-                        },
-                        "explanation": {
-                          "type": "string"
                         }
-                      }
+                      ]
                     },
                     "usage": {
                       "$ref": "#/components/schemas/UsageBlock"
@@ -4068,6 +4120,216 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "502": {
+            "description": "YouTube did not answer. Retry later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "youtube_unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/youtube/channel": {
+      "post": {
+        "summary": "List a YouTube channel's videos",
+        "description": "The videos of a YouTube channel (its Videos tab), without AI: newest first by default, most viewed first, or oldest first. Each video as YouTube lists it (`YouTubeListedVideo`), and the channel's details in `data.channel`.\n\nUp to 300 videos per call (`max_results`, default 30). `data.next_cursor` gets the next videos: send it back as `cursor`; it is `null` at the end of the list. The channel's Shorts and the recordings of its Live tab are not listed.\n\n`channel` takes the channel's URL (`https://www.youtube.com/@FRANCE24`, `/channel/UC...`, `/c/...`, `/user/...`), its handle (`@FRANCE24`) or its channel ID (`UC...`).",
+        "operationId": "listYouTubeChannelVideos",
+        "tags": [
+          "Search"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "channel": {
+                    "type": "string",
+                    "description": "The channel: URL, handle or channel ID. Required, except with `cursor`.",
+                    "example": "https://www.youtube.com/@FRANCE24"
+                  },
+                  "sort": {
+                    "type": "string",
+                    "enum": [
+                      "latest",
+                      "popular",
+                      "oldest"
+                    ],
+                    "default": "latest",
+                    "description": "`latest`: newest first. `popular`: most viewed first. `oldest`: oldest first."
+                  },
+                  "max_results": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 300,
+                    "default": 30,
+                    "description": "Number of videos to return."
+                  },
+                  "cursor": {
+                    "type": "string",
+                    "description": "The `next_cursor` of the previous call, for the next videos. The channel and the sort travel in it."
+                  },
+                  "include_usage": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, the response includes the `usage` block of this request."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The channel and its videos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "channel": {
+                          "$ref": "#/components/schemas/YouTubeChannel"
+                        },
+                        "videos": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/YouTubeListedVideo"
+                          }
+                        },
+                        "total_found": {
+                          "type": "integer",
+                          "description": "Number of videos in this answer."
+                        },
+                        "next_cursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Send it as `cursor` for the next videos; `null` at the end of the list."
+                        }
+                      }
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccessDenied"
+          },
+          "404": {
+            "description": "No YouTube channel at this address.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "channel_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "502": {
+            "description": "YouTube did not answer. Retry later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "youtube_unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
       }
@@ -10170,6 +10432,127 @@
                 "format": "date-time"
               }
             }
+          }
+        }
+      },
+      "YouTubeListedVideo": {
+        "type": "object",
+        "description": "A video as YouTube lists it, in search results or on a channel's page: no AI analysis, no transcript.",
+        "required": [
+          "id",
+          "url",
+          "is_short",
+          "is_live",
+          "is_upcoming"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "YouTube video ID.",
+            "example": "HINeyiUpecg"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "example": "https://www.youtube.com/watch?v=HINeyiUpecg"
+          },
+          "thumbnail": {
+            "type": "string",
+            "format": "uri"
+          },
+          "description": {
+            "type": "string",
+            "description": "The excerpt of the description that YouTube shows in search results. Search results only."
+          },
+          "duration": {
+            "type": "integer",
+            "description": "Length in seconds. Absent for a Short found by a search (a Short lasts at most 3 minutes), a live broadcast and an upcoming one.",
+            "example": 313
+          },
+          "views": {
+            "type": "integer",
+            "description": "View count as YouTube displays it: exact below 1,000, rounded above (`3.8M views` gives `3800000`). Absent for a live broadcast and an upcoming one.",
+            "example": 3400
+          },
+          "live_viewers": {
+            "type": "integer",
+            "description": "For a live broadcast: the people watching now."
+          },
+          "published_text": {
+            "type": "string",
+            "description": "When the video was published, as YouTube writes it, in English and relative to now: `12 minutes ago`, `3 days ago`, `Streamed 2 hours ago`. `/transcript` gives the exact date of a video.",
+            "example": "3 days ago"
+          },
+          "channel": {
+            "type": "string",
+            "description": "Channel name. Absent for a Short found by a search.",
+            "example": "FRANCE 24"
+          },
+          "channel_id": {
+            "type": "string",
+            "example": "UCCCPCZNChQdGa9EkATeye4g"
+          },
+          "channel_url": {
+            "type": "string",
+            "format": "uri",
+            "example": "https://www.youtube.com/@FRANCE24"
+          },
+          "is_short": {
+            "type": "boolean",
+            "description": "A Short (vertical video of at most 3 minutes)."
+          },
+          "is_live": {
+            "type": "boolean",
+            "description": "Broadcasting live now."
+          },
+          "is_upcoming": {
+            "type": "boolean",
+            "description": "A scheduled live broadcast or premiere that has not started."
+          }
+        }
+      },
+      "YouTubeChannel": {
+        "type": "object",
+        "description": "A YouTube channel, as its page shows it.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Channel ID.",
+            "example": "UCCCPCZNChQdGa9EkATeye4g"
+          },
+          "title": {
+            "type": "string",
+            "example": "FRANCE 24"
+          },
+          "handle": {
+            "type": "string",
+            "example": "@FRANCE24"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "example": "https://www.youtube.com/@FRANCE24"
+          },
+          "thumbnail": {
+            "type": "string",
+            "format": "uri",
+            "description": "The channel's avatar."
+          },
+          "subscriber_count": {
+            "type": "integer",
+            "description": "As YouTube displays it, rounded above 1,000 (`8.8M subscribers` gives `8800000`).",
+            "example": 8800000
+          },
+          "video_count": {
+            "type": "integer",
+            "description": "As YouTube displays it, rounded above 1,000.",
+            "example": 151000
           }
         }
       }

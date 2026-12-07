@@ -70,6 +70,10 @@ import {
   AsyncJobAccepted,
   AsyncJobAcceptedJSON,
   TikTokProfilePagination,
+  YouTubeListedVideo,
+  YouTubeListedVideoJSON,
+  YouTubeChannel,
+  YouTubeChannelJSON,
 } from './models';
 import { VidNavigatorError, PaymentRequiredError } from './errors';
 import { buildApiError } from './http';
@@ -84,13 +88,19 @@ export type { FetchLike, FetchLikeResponse, FetchLikeReader } from './sse';
 export type { TaskStatus, PollableTask, PollOptions, JobOperation, SubmitOptions, RunOptions, JobInfo } from './jobs';
 
 /** SDK version (keep in sync with package.json) */
-export const SDK_VERSION = '3.5.1';
+export const SDK_VERSION = '3.6.0';
 
 /**
  * A LIVE room usually answers in 1-5 s, up to ~30 s when the API has to open a TikTok page, and two
  * minutes at worst. A shorter configured axios timeout is raised to this for that call only.
  */
 const LIVE_ROOM_TIMEOUT_MS = 120_000;
+
+/**
+ * A YouTube list of up to 300 videos reads several YouTube pages, and the API answers within a minute
+ * at worst. A shorter configured axios timeout is raised to this for those calls only.
+ */
+const YOUTUBE_LIST_TIMEOUT_MS = 60_000;
 
 //region --- Interfaces ---
 export interface SDKConfig {
@@ -359,6 +369,70 @@ export type SearchYouTubeResult = {
   error_code?: string;
 };
 
+/** Order of YouTube's own search results: YouTube's order (`relevance`) or most viewed first (`popularity`). */
+export type YouTubeListFocus = 'relevance' | 'popularity';
+
+/** Only videos uploaded in the last hour, today, this week, this month or this year. */
+export type YouTubeUploadDate = 'hour' | 'today' | 'week' | 'month' | 'year';
+
+/** Order of a channel's videos: newest first (`latest`), most viewed first (`popular`) or oldest first (`oldest`). */
+export type YouTubeChannelSort = 'latest' | 'popular' | 'oldest';
+
+/** Payload of {@link VidNavigatorClient.listYouTubeSearch}: `query`, or the `cursor` of a previous call. */
+export type ListYouTubeSearchPayload = {
+  /** What to search for. Required, except with `cursor`. */
+  query?: string;
+  /** 1 to 100, default 20. */
+  max_results?: number;
+  upload_date?: YouTubeUploadDate;
+  /** Default `relevance`. */
+  focus?: YouTubeListFocus;
+  /** Default true. `false` leaves Shorts out of the results. */
+  include_shorts?: boolean;
+  /** The `next_cursor` of the previous call, for the next results. The query and the filters travel in it. */
+  cursor?: string;
+  include_usage?: boolean;
+};
+
+/** Answer of {@link VidNavigatorClient.listYouTubeSearch}. */
+export type ListYouTubeSearchResult = {
+  /** In YouTube's order, or most viewed first with `focus: 'popularity'`. */
+  results: YouTubeListedVideo[];
+  query: string;
+  /** Number of results in this answer. */
+  total_found: number;
+  /** Pass it as `cursor` for the next results; `null` when YouTube has no more. */
+  next_cursor: string | null;
+  usage?: UsageBlock;
+};
+
+/** Payload of {@link VidNavigatorClient.listYouTubeChannelVideos}: `channel`, or the `cursor` of a previous call. */
+export type ListYouTubeChannelVideosPayload = {
+  /**
+   * The channel: its URL (`https://www.youtube.com/@FRANCE24`, `/channel/UC...`, `/c/...`,
+   * `/user/...`), its handle (`@FRANCE24`) or its channel ID (`UC...`). Required, except with `cursor`.
+   */
+  channel?: string;
+  /** Default `latest`. */
+  sort?: YouTubeChannelSort;
+  /** 1 to 300, default 30. */
+  max_results?: number;
+  /** The `next_cursor` of the previous call, for the next videos. The channel and the sort travel in it. */
+  cursor?: string;
+  include_usage?: boolean;
+};
+
+/** Answer of {@link VidNavigatorClient.listYouTubeChannelVideos}. */
+export type ListYouTubeChannelVideosResult = {
+  channel: YouTubeChannel;
+  videos: YouTubeListedVideo[];
+  /** Number of videos in this answer. */
+  total_found: number;
+  /** Pass it as `cursor` for the next videos; `null` at the end of the list. */
+  next_cursor: string | null;
+  usage?: UsageBlock;
+};
+
 export type SearchFilesPayload = {
   query: string;
   namespace_ids?: string[];
@@ -517,6 +591,23 @@ function liveRoomBody<T extends { room_id?: string; username?: string; url?: str
     throw new VidNavigatorError('room_id has more digits than a JavaScript number holds: pass it as a string');
   }
   return { ...payload, room_id: String(roomId) };
+}
+
+/**
+ * The body of a YouTube list call: the fields that were given, nothing else, so the API's
+ * defaults apply to the others. A first page needs `first` (`query` or `channel`), a next page
+ * the `cursor` of the previous one. Checked before anything is sent.
+ */
+function youtubeListBody(payload: object | undefined, first: 'query' | 'channel'): Record<string, unknown> {
+  const given = Object.fromEntries(
+    Object.entries(payload ?? {}).filter(([, value]) => value !== undefined && value !== null)
+  );
+  const start = given[first];
+  const cursor = given.cursor;
+  if (!(typeof start === 'string' && start.trim()) && !(typeof cursor === 'string' && cursor)) {
+    throw new VidNavigatorError(`Pass ${first}, or the cursor of a previous call`);
+  }
+  return given;
 }
 
 function requireSessionId(session_id: string): string {
@@ -1559,6 +1650,75 @@ export class VidNavigatorClient {
   async searchVideos(payload: SearchYouTubePayload): Promise<SearchYouTubeResult> {
     warnDeprecated('searchVideos', 'searchYouTube');
     return this.searchYouTube(payload);
+  }
+
+  /**
+   * YouTube's own search results, without AI (`POST /youtube/search` with `analyze: false`): each
+   * video as YouTube lists it, with its title, length, views, age and channel, and Shorts and live
+   * broadcasts flagged. Up to 100 results per call (`max_results`, default 20).
+   *
+   * For the next results, pass `next_cursor` back as `cursor` (the query and the filters
+   * travel in it). `next_cursor` is `null` when YouTube has no more; a page can hold fewer
+   * results than `max_results` while it is set. A video can occasionally come back on a later page.
+   *
+   * Needs `query` or `cursor`. Only the fields you give are sent. A cursor from another call or
+   * altered throws `BadRequestError` (`error_code` `invalid_cursor`); `ServerError` with `error_code`
+   * `youtube_unavailable` (HTTP 502) means YouTube did not answer: retry later.
+   */
+  async listYouTubeSearch(payload: ListYouTubeSearchPayload): Promise<ListYouTubeSearchResult> {
+    const body = { ...youtubeListBody(payload, 'query'), analyze: false };
+    const response = await this.request<
+      ApiSuccessResponse<{
+        results?: YouTubeListedVideoJSON[];
+        query: string;
+        total_found: number;
+        next_cursor?: string | null;
+      }>
+    >('POST', '/youtube/search', body, undefined, undefined, YOUTUBE_LIST_TIMEOUT_MS);
+
+    return {
+      results: (response.data.results ?? []).map(YouTubeListedVideo.fromJSON),
+      query: response.data.query,
+      total_found: response.data.total_found,
+      next_cursor: response.data.next_cursor ?? null,
+      usage: response.usage ? UsageBlock.fromJSON(response.usage) : undefined,
+    };
+  }
+
+  /**
+   * The videos of a YouTube channel, without AI (`POST /youtube/channel`): its Videos tab, newest
+   * first by default (`sort`: `'latest'`, `'popular'` or `'oldest'`), each video as YouTube lists
+   * it, and the channel's details in `channel`. The channel's Shorts and the recordings of its Live
+   * tab are not listed. Up to 300 videos per call (`max_results`, default 30).
+   *
+   * `channel` takes the channel's URL, its handle (`@FRANCE24`) or its channel ID (`UC...`). For
+   * the next videos, pass `next_cursor` back as `cursor` (the channel and the sort travel
+   * in it). `next_cursor` is `null` at the end of the list; a page can hold fewer videos than
+   * `max_results` while it is set.
+   *
+   * Needs `channel` or `cursor`. Only the fields you give are sent. Throws `NotFoundError`
+   * (`error_code` `channel_not_found`) when there is no channel at this address, `BadRequestError`
+   * with `error_code` `invalid_channel` when `channel` is not a channel address (a video URL, free
+   * text...) or `invalid_cursor` when the cursor is from another call or altered, and `ServerError`
+   * with `error_code` `youtube_unavailable` (HTTP 502) when YouTube did not answer: retry later.
+   */
+  async listYouTubeChannelVideos(payload: ListYouTubeChannelVideosPayload): Promise<ListYouTubeChannelVideosResult> {
+    const response = await this.request<
+      ApiSuccessResponse<{
+        channel: YouTubeChannelJSON;
+        videos?: YouTubeListedVideoJSON[];
+        total_found: number;
+        next_cursor?: string | null;
+      }>
+    >('POST', '/youtube/channel', youtubeListBody(payload, 'channel'), undefined, undefined, YOUTUBE_LIST_TIMEOUT_MS);
+
+    return {
+      channel: YouTubeChannel.fromJSON(response.data.channel),
+      videos: (response.data.videos ?? []).map(YouTubeListedVideo.fromJSON),
+      total_found: response.data.total_found,
+      next_cursor: response.data.next_cursor ?? null,
+      usage: response.usage ? UsageBlock.fromJSON(response.usage) : undefined,
+    };
   }
 
   async searchFiles(payload: SearchFilesPayload): Promise<SearchFilesResult> {
