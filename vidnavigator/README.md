@@ -930,8 +930,8 @@ for (const r of fileResults.results) {
 }
 ```
 
-- With `analyze: true`, TypeScript types the answer as a `SearchYouTubeResult`; without it, as a `ListYouTubeSearchResult`.
-- Each search has its own parameters. `use_enhanced_search`, `start_year`, `end_year`, `duration` and `focus: 'recency'` / `'brevity'` need `analyze: true`; `cursor`, `upload_date`, `include_shorts`, `type`, `length`, `features` and `country` work without AI only. A parameter of the other search throws `VidNavigatorError` before anything is sent, naming it and the `analyze` it needs.
+- With `analyze: true`, TypeScript types the answer as a `SearchYouTubeResult`; without it, as a `ListYouTubeSearchResult`. With `analyze` set from a `boolean` variable, the answer is either one.
+- Each search has its own parameters. `use_enhanced_search`, `start_year`, `end_year`, `duration` and `focus: 'recency'` / `'brevity'` need `analyze: true`; `upload_date`, `include_shorts`, `type`, `length`, `features`, `country` and `cursor` work without AI only. A parameter of the other search throws `VidNavigatorError` before anything is sent, with one message naming every such parameter and the `analyze` they need (`'start_year needs analyze: true (the AI search)'`, `'cursor needs analyze: false (the search without AI)'`). `analyze: true` without `query` throws as well.
 
 > **Deprecated:** `searchVideos()` still works but is deprecated — it runs the AI search, `searchYouTube({ ...payload, analyze: true })`, and emits a deprecation warning. Use `searchYouTube()` with `analyze: true` instead.
 
@@ -1221,9 +1221,9 @@ With `include_scenes: true`, the `TweetStatement` also has `frames_analyzed`, an
 
 **`searchYouTube` options without AI (the default):** `analyze` (`false` or left out), and the `listYouTubeSearch` options below.
 
-**`searchYouTube` options with `analyze: true` (the AI search):** `analyze: true`, `query` (required), `use_enhanced_search` (default `false`: the slower enhanced search runs only when you pass `true`), `start_year` / `end_year` (only videos published in or after / in or before that year), `focus` (what comes first among the matches: `'relevance'` (default) \| `'recency'` \| `'popularity'` \| `'brevity'`), `duration` (maximum length in seconds; longer videos are left out), `max_results` (caps candidates analysed & cost; defaults to your plan ceiling), `include_usage`. `searchVideos()` takes the same options, without `analyze`.
+**`searchYouTube` options with `analyze: true` (the AI search):** `analyze: true`, `query` (required: without it, `searchYouTube` throws before anything is sent), `use_enhanced_search` (default `false`: the slower enhanced search runs only when you pass `true`), `start_year` / `end_year` (only videos published in or after / in or before that year), `focus` (what comes first among the matches: `'relevance'` (default) \| `'recency'` \| `'popularity'` \| `'brevity'`), `duration` (maximum length in seconds; longer videos are left out), `max_results` (caps candidates analysed & cost; defaults to your plan ceiling), `include_usage`. `searchVideos()` takes the same options, without `analyze`.
 
-A parameter of the other search throws `VidNavigatorError` before anything is sent, naming it and the `analyze` it needs (in TypeScript, such a payload does not compile).
+A parameter of the other search throws `VidNavigatorError` before anything is sent, naming it and the `analyze` it needs (in TypeScript, such a payload does not compile when `analyze` is written out or left out).
 
 Results of the AI search include `relevance_score`, `transcript_summary`, `people`, `places`, `key_subjects`, `query_answer`, `timestamps`, and `relevant_text`. If credits run out mid-search the API returns a partial result: `searchYouTube` with `analyze: true` surfaces it as `{ status: 'partial', error_code: 'insufficient_credits_video_search', results, usage? }` instead of throwing.
 
@@ -1341,8 +1341,8 @@ const ranked = await vn.searchYouTube({ query: 'how to deploy a Node.js app', fo
 const ranked = await vn.searchYouTube({ query: 'how to deploy a Node.js app', focus: 'recency', analyze: true });
 ```
 
-- **Typed by `analyze`:** with `analyze: true`, TypeScript types the answer as a `SearchYouTubeResult`; without it, as a `ListYouTubeSearchResult`. New payload types `SearchYouTubeAIPayload` and `SearchYouTubeListPayload`. A 3.x call that uses AI parameters without `analyze: true` no longer compiles.
-- **Checked before anything is sent:** a parameter of the other search throws `VidNavigatorError`, naming it and the `analyze` it needs. `use_enhanced_search`, `start_year`, `end_year`, `duration` and `focus: 'recency'` / `'brevity'` need `analyze: true`; `cursor`, `upload_date`, `include_shorts`, `type`, `length`, `features` and `country` work without AI only.
+- **Typed by `analyze`:** with `analyze: true`, TypeScript types the answer as a `SearchYouTubeResult`; without it, or with `analyze: false`, as a `ListYouTubeSearchResult`; with `analyze` set from a `boolean` variable, as either one. New payload types `SearchYouTubeAIPayload`, `SearchYouTubeListPayload` and `SearchYouTubeFlagPayload`. A 3.x call that uses AI parameters without `analyze: true` no longer compiles.
+- **Checked before anything is sent:** a parameter of the other search (one that is neither `undefined` nor `null`, so `use_enhanced_search: false` counts) throws `VidNavigatorError`, with one message naming every such parameter and the `analyze` they need, e.g. `'start_year, duration need analyze: true (the AI search)'` or `'cursor needs analyze: false (the search without AI)'`. `use_enhanced_search`, `start_year`, `end_year`, `duration` and `focus: 'recency'` / `'brevity'` need `analyze: true`; `upload_date`, `include_shorts`, `type`, `length`, `features`, `country` and `cursor` work without AI only. `analyze: true` without `query` throws as well.
 - **Unchanged:** `listYouTubeSearch()` (not deprecated), `listYouTubeLive()` and `listYouTubeChannelVideos()`. The deprecated `searchVideos()` still runs the AI search: it now sends `analyze: true`.
 
 ## What's new in 3.7.0

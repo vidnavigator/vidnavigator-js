@@ -474,6 +474,14 @@ export type SearchYouTubeListPayload = ListYouTubeSearchPayload & {
 };
 
 /**
+ * Payload of {@link VidNavigatorClient.searchYouTube} when `analyze` is a `boolean` known only at
+ * run time: {@link SearchYouTubeAIPayload} when it is `true`, {@link SearchYouTubeListPayload}
+ * (with `analyze: false`) when it is `false`. The answer is a {@link SearchYouTubeResult} or a
+ * {@link ListYouTubeSearchResult}.
+ */
+export type SearchYouTubeFlagPayload = SearchYouTubeAIPayload | (ListYouTubeSearchPayload & { analyze: false });
+
+/**
  * Answer of {@link VidNavigatorClient.searchYouTube} without AI (the default),
  * {@link VidNavigatorClient.listYouTubeSearch} and {@link VidNavigatorClient.listYouTubeLive}.
  */
@@ -705,51 +713,44 @@ const YOUTUBE_AI_SEARCH_ONLY_FOCUS: ReadonlyArray<string> = ['recency', 'brevity
 
 /** Parameters of YouTube's own results only: `searchYouTube` refuses them with `analyze: true`. */
 const YOUTUBE_LIST_SEARCH_ONLY: ReadonlyArray<keyof ListYouTubeSearchPayload> = [
-  'cursor',
   'upload_date',
   'include_shorts',
   'type',
   'length',
   'features',
   'country',
+  'cursor',
 ];
-
-/** `a`, `a and b`, `a, b and c`. */
-function joinNames(names: string[]): string {
-  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
 
 /**
  * Which search `searchYouTube` makes: `true` for the AI search (`analyze: true`), `false` for
- * YouTube's own results (`analyze` false or left out). A parameter of the other search throws
- * before anything is sent, naming it and the `analyze` it needs.
+ * YouTube's own results (`analyze` false or left out). A parameter of the other search (one that
+ * is neither undefined nor null) throws before anything is sent, in one message naming every such
+ * parameter and the `analyze` they need; so does `analyze: true` without `query`.
  */
 function youtubeSearchAnalyzes(payload: object | undefined): boolean {
   const fields = (payload ?? {}) as Record<string, unknown>;
   const given = (key: string) => fields[key] !== undefined && fields[key] !== null;
+  const refuse = (names: ReadonlyArray<string>, mode: string) => {
+    const other = names.filter(given);
+    if (other.length) {
+      throw new VidNavigatorError(`${other.join(', ')} ${other.length === 1 ? 'needs' : 'need'} ${mode}`);
+    }
+  };
   const analyze = fields.analyze;
   if (given('analyze') && typeof analyze !== 'boolean') {
-    throw new VidNavigatorError("analyze must be true (the AI search) or false (YouTube's own results, the default)");
+    throw new VidNavigatorError('analyze must be true (the AI search) or false (the search without AI, the default)');
   }
   if (analyze === true) {
-    const wrong = YOUTUBE_LIST_SEARCH_ONLY.filter(given);
-    if (wrong.length) {
-      throw new VidNavigatorError(
-        `${joinNames(wrong)} ${wrong.length > 1 ? 'work' : 'works'} without AI only: ` +
-          "leave analyze out, or pass analyze: false (YouTube's own results)"
-      );
+    refuse(YOUTUBE_LIST_SEARCH_ONLY, 'analyze: false (the search without AI)');
+    if (!(typeof fields.query === 'string' && fields.query)) {
+      throw new VidNavigatorError('Pass query: the AI search (analyze: true) needs one');
     }
     return true;
   }
-  const wrong: string[] = YOUTUBE_AI_SEARCH_ONLY.filter(given);
+  refuse(YOUTUBE_AI_SEARCH_ONLY, 'analyze: true (the AI search)');
   if (typeof fields.focus === 'string' && YOUTUBE_AI_SEARCH_ONLY_FOCUS.includes(fields.focus)) {
-    wrong.push(`focus '${fields.focus}'`);
-  }
-  if (wrong.length) {
-    throw new VidNavigatorError(
-      `${joinNames(wrong)} ${wrong.length > 1 ? 'need' : 'needs'} analyze: true (the AI search). ` +
-        "Without it, searchYouTube lists YouTube's own results"
-    );
+    throw new VidNavigatorError(`focus: '${fields.focus}' needs analyze: true (the AI search)`);
   }
   return false;
 }
@@ -1756,8 +1757,9 @@ export class VidNavigatorClient {
    * SDK surfaces that partial payload (results, `status: "partial"`, `error_code`,
    * and `usage` when requested) instead of throwing.
    *
-   * A parameter of YouTube's own results (`cursor`, `upload_date`, `include_shorts`, `type`,
-   * `length`, `features`, `country`) throws `VidNavigatorError` before anything is sent.
+   * A parameter of YouTube's own results (`upload_date`, `include_shorts`, `type`, `length`,
+   * `features`, `country`, `cursor`) throws `VidNavigatorError` before anything is sent, e.g.
+   * `cursor needs analyze: false (the search without AI)`; so does a missing `query`.
    */
   searchYouTube(payload: SearchYouTubeAIPayload): Promise<SearchYouTubeResult>;
   /**
@@ -1767,11 +1769,19 @@ export class VidNavigatorClient {
    * errors. Pass `analyze: true` for the AI search.
    *
    * A parameter of the AI search (`use_enhanced_search`, `start_year`, `end_year`, `duration`,
-   * `focus: 'recency'` or `'brevity'`) throws `VidNavigatorError` before anything is sent.
+   * `focus: 'recency'` or `'brevity'`) throws `VidNavigatorError` before anything is sent, e.g.
+   * `start_year needs analyze: true (the AI search)`.
    */
   searchYouTube(payload: SearchYouTubeListPayload): Promise<ListYouTubeSearchResult>;
+  /**
+   * Search YouTube with `analyze` given as a `boolean` that is not known in advance (a flag of
+   * yours): the AI search when it is `true`, YouTube's own results when it is `false`. The answer
+   * is either result; with `analyze: true` or no `analyze` written out, TypeScript knows which.
+   * The parameters of each search, and the local refusals, are those of the two forms above.
+   */
+  searchYouTube(payload: SearchYouTubeFlagPayload): Promise<SearchYouTubeResult | ListYouTubeSearchResult>;
   async searchYouTube(
-    payload: SearchYouTubeAIPayload | SearchYouTubeListPayload
+    payload: SearchYouTubeFlagPayload | SearchYouTubeListPayload
   ): Promise<SearchYouTubeResult | ListYouTubeSearchResult> {
     if (youtubeSearchAnalyzes(payload)) {
       return this.searchYouTubeWithAI({ ...(payload as SearchYouTubeAIPayload), analyze: true });

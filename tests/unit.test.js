@@ -3088,33 +3088,46 @@ async function runYouTubeListTests() {
   }
 
   // --- searchYouTube: a parameter of the other search is refused locally, naming it and the analyze it needs ---
+  // Given = neither undefined nor null: use_enhanced_search: false and include_shorts: false are given.
   const aiOnly = [['use_enhanced_search', false], ['start_year', 2021], ['end_year', 2023], ['duration', 300]];
   for (const [name, value] of aiOnly) {
     for (const payload of [{ query: 'q', [name]: value }, { query: 'q', analyze: false, [name]: value }]) {
       const err = await client.searchYouTube(payload).catch((e) => e);
-      assert(err instanceof sdk.VidNavigatorError && !(err instanceof sdk.BadRequestError) && err.message.includes(name) && err.message.includes('analyze: true'), `searchYouTube without AI refuses ${name} locally, naming analyze: true (${err && err.message})`);
+      assert(err instanceof sdk.VidNavigatorError && !(err instanceof sdk.BadRequestError) && err.message === `${name} needs analyze: true (the AI search)`, `searchYouTube without AI refuses ${name} locally (${err && err.message})`);
     }
   }
   for (const focus of ['recency', 'brevity']) {
     const err = await client.searchYouTube({ query: 'q', focus }).catch((e) => e);
-    assert(err instanceof sdk.VidNavigatorError && err.message.includes(`focus '${focus}'`) && err.message.includes('analyze: true'), `searchYouTube without AI refuses focus '${focus}' locally, naming analyze: true (${err && err.message})`);
+    assert(err instanceof sdk.VidNavigatorError && err.message === `focus: '${focus}' needs analyze: true (the AI search)`, `searchYouTube without AI refuses focus: '${focus}' locally (${err && err.message})`);
   }
-  const listOnly = [['cursor', 'c-page-2'], ['upload_date', 'week'], ['include_shorts', false], ['type', 'shorts'], ['length', 'long'], ['features', ['hd']], ['country', 'fr']];
+  const listOnly = [['upload_date', 'week'], ['include_shorts', false], ['type', 'shorts'], ['length', 'long'], ['features', ['hd']], ['country', 'fr'], ['cursor', 'c-page-2']];
   for (const [name, value] of listOnly) {
     const err = await client.searchYouTube({ query: 'q', analyze: true, [name]: value }).catch((e) => e);
-    assert(err instanceof sdk.VidNavigatorError && !(err instanceof sdk.BadRequestError) && err.message.includes(name) && err.message.includes('analyze: false'), `searchYouTube with analyze: true refuses ${name} locally, naming analyze: false (${err && err.message})`);
+    assert(err instanceof sdk.VidNavigatorError && !(err instanceof sdk.BadRequestError) && err.message === `${name} needs analyze: false (the search without AI)`, `searchYouTube with analyze: true refuses ${name} locally (${err && err.message})`);
   }
   {
+    // One message names every parameter of the other search; the focus value is checked after them.
     const several = await client.searchYouTube({ query: 'q', start_year: 2021, duration: 300, focus: 'recency' }).catch((e) => e);
-    assert(several instanceof sdk.VidNavigatorError && /start_year, duration and focus 'recency' need analyze: true/.test(several.message), `searchYouTube names every AI parameter given (${several && several.message})`);
+    assert(several instanceof sdk.VidNavigatorError && several.message === 'start_year, duration need analyze: true (the AI search)', `searchYouTube names every AI parameter given in one message (${several && several.message})`);
     const severalList = await client.searchYouTube({ query: 'q', analyze: true, cursor: 'c', country: 'fr' }).catch((e) => e);
-    assert(severalList instanceof sdk.VidNavigatorError && /cursor and country work without AI only/.test(severalList.message), `searchYouTube names every list parameter given (${severalList && severalList.message})`);
+    assert(severalList instanceof sdk.VidNavigatorError && severalList.message === 'country, cursor need analyze: false (the search without AI)', `searchYouTube names every list parameter given in one message (${severalList && severalList.message})`);
     const legacyCursor = await client.searchVideos({ query: 'q', cursor: 'c' }).catch((e) => e);
-    assert(legacyCursor instanceof sdk.VidNavigatorError && legacyCursor.message.includes('cursor'), 'searchVideos (the AI search) refuses a list parameter locally');
+    assert(legacyCursor instanceof sdk.VidNavigatorError && legacyCursor.message === 'cursor needs analyze: false (the search without AI)', 'searchVideos (the AI search) refuses a list parameter locally');
     for (const analyze of ['true', 1, 'yes']) {
       const err = await client.searchYouTube({ query: 'q', analyze }).catch((e) => e);
       assert(err instanceof sdk.VidNavigatorError && err.message.includes('analyze must be true') && err.message.includes('false'), `searchYouTube refuses analyze: ${JSON.stringify(analyze)} locally`);
     }
+  }
+  // The AI search needs query; a list parameter is named first, as above.
+  for (const bad of [{ analyze: true }, { analyze: true, query: '' }, { analyze: true, query: undefined }, { analyze: true, query: null }, { analyze: true, max_results: 5 }]) {
+    const err = await client.searchYouTube(bad).catch((e) => e);
+    assert(err instanceof sdk.VidNavigatorError && !(err instanceof sdk.BadRequestError) && err.message === 'Pass query: the AI search (analyze: true) needs one', `searchYouTube with analyze: true refuses ${JSON.stringify(bad)} locally (${err && err.message})`);
+  }
+  {
+    const listFirst = await client.searchYouTube({ analyze: true, cursor: 'c' }).catch((e) => e);
+    assert(listFirst instanceof sdk.VidNavigatorError && listFirst.message === 'cursor needs analyze: false (the search without AI)', `searchYouTube with analyze: true and a cursor but no query names the cursor (${listFirst && listFirst.message})`);
+    const legacyNoQuery = await client.searchVideos({}).catch((e) => e);
+    assert(legacyNoQuery instanceof sdk.VidNavigatorError && legacyNoQuery.message.startsWith('Pass query'), 'searchVideos (the AI search) refuses a missing query locally');
   }
   assert(http.calls.length === before, 'refused YouTube list calls never reach the API');
 
