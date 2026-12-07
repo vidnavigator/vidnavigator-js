@@ -68,6 +68,8 @@ const checks = [
   ['listYouTubeSearch', typeof vn.VidNavigatorClient.prototype.listYouTubeSearch === 'function'],
   ['listYouTubeChannelVideos', typeof vn.VidNavigatorClient.prototype.listYouTubeChannelVideos === 'function'],
   ['listYouTubeLive', typeof vn.VidNavigatorClient.prototype.listYouTubeLive === 'function'],
+  ['startYouTubeLiveTranscription', typeof vn.VidNavigatorClient.prototype.startYouTubeLiveTranscription === 'function'],
+  ['YouTubeLiveTranscriptionSession export', typeof vn.YouTubeLiveTranscriptionSession === 'function'],
   ['YouTubeListedVideo export', typeof vn.YouTubeListedVideo === 'function'],
   ['UsageBlock export', typeof vn.UsageBlock === 'function'],
   ['submitTikTokProfileScrape', typeof vn.VidNavigatorClient.prototype.submitTikTokProfileScrape === 'function'],

@@ -81,7 +81,7 @@ export function buildApiError(status: number, data: any, fallbackMessage?: strin
       if (errorCode === 'too_many_active_jobs') {
         return new TooManyActiveJobsError(message, status, errorCode, errorMessage, details);
       }
-      // A limit of rooms transcribed at once, not a rate limit: waiting alone does not lift it.
+      // A limit of LIVEs transcribed at once, not a rate limit: waiting alone does not lift it.
       if (errorCode === 'too_many_active_sessions') {
         return new TooManyActiveSessionsError(message, status, errorCode, errorMessage, details);
       }

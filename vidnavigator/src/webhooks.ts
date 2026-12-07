@@ -1,11 +1,12 @@
 import crypto from 'crypto';
-import { AsyncJobError, TikTokLiveTranscriptionWebhookEvent } from './models';
+import { AsyncJobError, LiveTranscriptionWebhookEvent } from './models';
 import { VidNavigatorError, WebhookSignatureError } from './errors';
 
 /**
  * Event types delivered to a `webhook_url` when an async job reaches a terminal state. A LIVE
  * transcription session has its own two, `tiktok_live_transcribe.segments` and
- * `tiktok_live_transcribe.ended`: see {@link TikTokLiveTranscriptionWebhookEvent}.
+ * `tiktok_live_transcribe.ended` (`youtube_live_transcribe.*` for a YouTube live): see
+ * {@link LiveTranscriptionWebhookEvent}.
  */
 export type WebhookEventType =
   | 'transcribe.completed'
@@ -150,17 +151,18 @@ export function verifyWebhookSignature(
   }
 }
 
-/** Every event a `webhook_url` can receive: the end of an async job, or a LIVE transcription event. */
-export type AnyWebhookEvent = WebhookEvent | TikTokLiveTranscriptionWebhookEvent;
+/** Every event a `webhook_url` can receive: the end of an async job, or a LIVE transcription event (TikTok or YouTube). */
+export type AnyWebhookEvent = WebhookEvent | LiveTranscriptionWebhookEvent;
 
 /**
  * Verify a webhook delivery and parse its body into a {@link WebhookEvent}.
  * Throws {@link WebhookSignatureError} when the signature is invalid or stale.
  *
  * The `webhook_url` of a LIVE transcription session receives other events: name their type,
- * `constructWebhookEvent<TikTokLiveTranscriptionWebhookEvent>(...)`, or
- * `constructWebhookEvent<AnyWebhookEvent>(...)` for a URL that receives both kinds, and tell them
- * apart with `event.type`.
+ * `constructWebhookEvent<TikTokLiveTranscriptionWebhookEvent>(...)`,
+ * `constructWebhookEvent<YouTubeLiveTranscriptionWebhookEvent>(...)`, or
+ * `constructWebhookEvent<AnyWebhookEvent>(...)` for a URL that receives several kinds, and tell
+ * them apart with `event.type`.
  */
 export function constructWebhookEvent<T extends AnyWebhookEvent = WebhookEvent>(
   payload: string | Buffer,

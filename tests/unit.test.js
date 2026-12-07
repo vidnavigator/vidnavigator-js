@@ -146,12 +146,8 @@ assert(sdk.AnalysisResult === undefined, 'AnalysisResult is not exported (analys
   assert(Array.isArray(cvr.transcript) && cvr.transcript[0] instanceof sdk.TranscriptSegment, 'CarouselVideoResult.transcript parsed');
 }
 
-// --- ExtractionTokenUsage ---
-{
-  const u = sdk.ExtractionTokenUsage.fromJSON({ prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 });
-  assert(u instanceof sdk.ExtractionTokenUsage, 'ExtractionTokenUsage instance');
-  assert(u.total_tokens === 30, 'ExtractionTokenUsage.total_tokens');
-}
+// --- ExtractionTokenUsage: removed in 4.0, an extraction's usage is a UsageBlock ---
+assert(sdk.ExtractionTokenUsage === undefined, 'ExtractionTokenUsage is not exported (4.0: the usage of an extraction is a UsageBlock)');
 
 // --- UsageBlock (charges-based, tokens under analysis_request) ---
 {
@@ -760,7 +756,7 @@ const USAGE_DATA_JSON = {
   const methods = [
     'getTranscript', 'transcribeVideo', 'watchVideo',
     'getFiles', 'getFile', 'uploadFile', 'deleteFile', 'getFileUrl',
-    'retryFileProcessing', 'cancelFileUpload', 'watchFile', 'analyzeFileScenes',
+    'retryFileProcessing', 'cancelFileUpload', 'watchFile',
     'getNamespaces', 'createNamespace', 'updateNamespace', 'deleteNamespace', 'updateFileNamespaces',
     'getTweetStatement',
     'extractVideoData', 'extractFileData',
@@ -769,6 +765,8 @@ const USAGE_DATA_JSON = {
     'submitTikTokLiveSearch', 'getTikTokLiveSearch', 'getTikTokLiveRoom',
     'startTikTokLiveTranscription', 'listTikTokLiveTranscriptions', 'getTikTokLiveTranscription',
     'stopTikTokLiveTranscription', 'streamTikTokLiveTranscriptionEvents',
+    'startYouTubeLiveTranscription', 'listYouTubeLiveTranscriptions', 'getYouTubeLiveTranscription',
+    'stopYouTubeLiveTranscription', 'streamYouTubeLiveTranscriptionEvents',
     'getTranscript', 'searchYouTube',
     'listYouTubeSearch', 'listYouTubeLive', 'listYouTubeChannelVideos',
     'searchFiles',
@@ -786,7 +784,7 @@ const USAGE_DATA_JSON = {
     assert(typeof instance[op].submit === 'function', `client.${op}.submit exists (non-blocking)`);
     assert(typeof instance[op].resume === 'function', `client.${op}.resume exists`);
   }
-  for (const removed of ['transcribeVideoAsync', 'extractVideoDataAsync', 'getTweetStatementAsync', 'waitForTask', 'analyzeVideo', 'analyzeFile', 'analyze', 'getYouTubeTranscript', 'searchVideos']) {
+  for (const removed of ['transcribeVideoAsync', 'extractVideoDataAsync', 'getTweetStatementAsync', 'waitForTask', 'analyzeVideo', 'analyzeFile', 'analyze', 'getYouTubeTranscript', 'searchVideos', 'analyzeFileScenes']) {
     assert(instance[removed] === undefined, `${removed} is not part of the public API`);
   }
   assert(typeof sdk.Job === 'function', 'Job is exported');
@@ -894,6 +892,34 @@ const USAGE_DATA_JSON = {
   const endedEvent = sdk.constructWebhookEvent(endedBody, `t=${t},v1=${sign(endedBody)}`, secret, opts);
   assert(endedEvent.type === 'tiktok_live_transcribe.ended' && endedEvent.data.end_reason === 'live_ended' && endedEvent.data.segments_count === 612, 'constructWebhookEvent parses a tiktok_live_transcribe.ended event');
   assert(sdk.verifyWebhookSignature(endedBody, `t=${t},v1=${sign(segmentsBody)}`, secret, opts) === false, 'a LIVE webhook event signed for another body is rejected');
+  // A YouTube live's webhook: the same deliveries, named youtube_live_transcribe.*, with platform in data.
+  const ytSegmentsBody = JSON.stringify({
+    id: 'evt_6',
+    type: 'youtube_live_transcribe.segments',
+    created_at: '2026-12-07T18:00:10.000Z',
+    api_version: '1.0.0',
+    data: {
+      session_id: '5d1e7c2a-8b4f-4a6e-9c3d-1f2e3a4b5c6d',
+      platform: 'youtube',
+      segments: [{ seq: 1, start: 0.4, end: 2.9, text: 'Good evening.', language: 'en', speaker: null, timestamp: '2026-12-07T18:00:01.400Z' }],
+    },
+  });
+  const ytSegmentsEvent = sdk.constructWebhookEvent(ytSegmentsBody, `t=${t},v1=${sign(ytSegmentsBody)}`, secret, opts);
+  assert(ytSegmentsEvent.type === 'youtube_live_transcribe.segments' && ytSegmentsEvent.data.platform === 'youtube', 'constructWebhookEvent parses a youtube_live_transcribe.segments event');
+  const ytHookSegment = sdk.LiveTranscriptSegment.fromJSON(ytSegmentsEvent.data.segments[0]);
+  assert(ytHookSegment.text === 'Good evening.' && ytHookSegment.speaker === null && ytHookSegment.timestamp instanceof Date, 'a YouTube webhook sentence parses with LiveTranscriptSegment.fromJSON');
+  const ytEndedBody = JSON.stringify({
+    id: 'evt_7',
+    type: 'youtube_live_transcribe.ended',
+    created_at: '2026-12-07T19:00:00.000Z',
+    api_version: '1.0.0',
+    data: {
+      session_id: '5d1e7c2a-8b4f-4a6e-9c3d-1f2e3a4b5c6d', platform: 'youtube', status: 'ended', end_reason: 'stopped', error: null,
+      duration_seconds: 120.5, segments_count: 31, ended_at: '2026-12-07T19:00:00.000Z',
+    },
+  });
+  const ytEndedEvent = sdk.constructWebhookEvent(ytEndedBody, `t=${t},v1=${sign(ytEndedBody)}`, secret, opts);
+  assert(ytEndedEvent.type === 'youtube_live_transcribe.ended' && ytEndedEvent.data.end_reason === 'stopped' && ytEndedEvent.data.segments_count === 31, 'constructWebhookEvent parses a youtube_live_transcribe.ended event');
 
   try {
     sdk.constructWebhookEvent(body, header, 'wrong-secret', opts);
@@ -1910,19 +1936,8 @@ async function runScenesTests() {
   const unknown = await client.watchFile('unknown-file').catch((err) => err);
   assert(unknown instanceof sdk.NotFoundError && unknown.error_code === 'file_not_found', 'watchFile on an unknown file: NotFoundError file_not_found', unknown && `${unknown.name}: ${unknown.error_code}`);
 
-  // ── analyzeFileScenes: the former name, an alias of watchFile ──
-  http.on('POST /watch/file', [202, fx.fileScenesStarted]);
-  const viaAlias = await client.analyzeFileScenes(fx.FILE_ID);
-  assert(http.last().url === '/watch/file' && same(http.last().data, { file_id: fx.FILE_ID }), 'analyzeFileScenes (alias) posts /watch/file with { file_id }', `${http.last().url} ${JSON.stringify(http.last().data)}`);
-  assert(same(viaAlias, started), 'analyzeFileScenes (alias) returns what watchFile returns', JSON.stringify(viaAlias));
-  http.on('POST /watch/file', [400, fx.fileScenesNoPicture]);
-  const aliasRefused = await client.analyzeFileScenes(fx.AUDIO_FILE_ID).catch((err) => err);
-  assert(aliasRefused instanceof sdk.BadRequestError && aliasRefused.error_code === 'frames_not_available', 'analyzeFileScenes (alias) throws the errors of watchFile');
-  let forwarded;
-  client.watchFile = async (file_id) => { forwarded = file_id; return 'from watchFile'; };
-  const aliasResult = await client.analyzeFileScenes('f-alias');
-  delete client.watchFile;
-  assert(aliasResult === 'from watchFile' && forwarded === 'f-alias', 'analyzeFileScenes forwards to watchFile');
+  // ── analyzeFileScenes, the former name of watchFile, is removed in 4.0 ──
+  assert(client.analyzeFileScenes === undefined, 'analyzeFileScenes is not part of the public API (4.0: use watchFile)');
   assert(!http.calls.some((c) => /^\/file\/[^/]+\/scenes$/.test(c.url)), 'the former POST /file/{file_id}/scenes is never called');
 
   // ── extractFileData with include_scenes: 409 until the file has its scenes ──
@@ -2802,6 +2817,259 @@ async function runLiveEventStreamTests() {
   assert(sdk.tiktokLiveTranscriptionEventFromJSON('unknown', 7, { session_id: S1 }) === undefined && sdk.tiktokLiveTranscriptionEventFromJSON('final', 7, null) === undefined, 'tiktokLiveTranscriptionEventFromJSON: unknown name or no object gives undefined');
 }
 
+// --- YouTube LIVE transcription: the same calls as TikTok, on /youtube/live/transcribe ---
+const YT_SESSION_ID = '5d1e7c2a-8b4f-4a6e-9c3d-1f2e3a4b5c6d';
+const YT_VIDEO_ID = 'n6IyJ5RNt9I';
+const YT_CHANNEL_ID = 'UCbf0XHGvjAXVnCJHzhVxdNA';
+
+function youtubeSessionJSON(overrides = {}) {
+  return liveSessionJSON({
+    id: YT_SESSION_ID,
+    platform: 'youtube',
+    room: { id: YT_VIDEO_ID, title: 'News live', url: `https://www.youtube.com/watch?v=${YT_VIDEO_ID}`, author: { unique_id: YT_CHANNEL_ID, nickname: 'The News Channel' } },
+    ...overrides,
+  });
+}
+
+async function runYouTubeLiveTranscriptionTests() {
+  const client = new sdk.VidNavigatorClient({ apiKey: 'test-key', axiosConfig: { timeout: 30000 } });
+  const calls = [];
+  let reply = null;
+  client.request = async (method, url, data, params, extraHeaders, minTimeoutMs) => {
+    calls.push({ method, url, data, params, minTimeoutMs });
+    return reply;
+  };
+
+  // Start: by video_id, url or channel; the options are passed through.
+  const startData = {
+    session: youtubeSessionJSON({ status: 'starting', started_at: null, duration_seconds: 0, segments_count: 0 }),
+    events_url: `/v1/youtube/live/transcribe/events?session_id=${YT_SESSION_ID}`,
+    check_status_url: `/v1/youtube/live/transcribe/${YT_SESSION_ID}`,
+  };
+  reply = { status: 'success', data: startData };
+  const request = {
+    video_id: YT_VIDEO_ID, language: 'en', max_duration_minutes: 90, include_partials: true,
+    include_speakers: true, webhook_url: 'https://example.com/hooks/vidnavigator',
+  };
+  const started = await client.startYouTubeLiveTranscription(request);
+  let call = calls.pop();
+  assert(call.method === 'POST' && call.url === '/youtube/live/transcribe', 'startYouTubeLiveTranscription posts /youtube/live/transcribe');
+  assert(JSON.stringify(call.data) === JSON.stringify(request), 'startYouTubeLiveTranscription passes the request through');
+  assert(call.minTimeoutMs === 120000, 'startYouTubeLiveTranscription asks for a 120 s minimum timeout');
+  const session = started.session;
+  assert(session instanceof sdk.YouTubeLiveTranscriptionSession && session instanceof sdk.LiveTranscriptionSession && !(session instanceof sdk.TikTokLiveTranscriptionSession), 'start result: a YouTubeLiveTranscriptionSession, not a TikTok one');
+  assert(session.id === YT_SESSION_ID && session.platform === 'youtube' && session.status === 'starting' && session.isActive === true, 'YouTube session: id, platform, status, isActive');
+  assert(session.room.id === YT_VIDEO_ID && session.room.url === `https://www.youtube.com/watch?v=${YT_VIDEO_ID}`, 'YouTube session.room: the video id and its watch URL');
+  assert(session.room.author.unique_id === YT_CHANNEL_ID && session.room.author.nickname === 'The News Channel', 'YouTube session.room.author: the channel id and its name');
+  assert(session.created_at instanceof Date && session.started_at === null && session.end_reason === null, 'YouTube session dates and nulls');
+  assert(started.events_url === startData.events_url && started.check_status_url === startData.check_status_url, 'YouTube start result: events_url / check_status_url');
+
+  await client.startYouTubeLiveTranscription({ url: 'https://youtu.be/n6IyJ5RNt9I' });
+  assert(JSON.stringify(calls.pop().data) === '{"url":"https://youtu.be/n6IyJ5RNt9I"}', 'startYouTubeLiveTranscription by url sends nothing else');
+  await client.startYouTubeLiveTranscription({ channel: '@SomeNewsChannel', include_partials: false });
+  assert(JSON.stringify(calls.pop().data) === '{"channel":"@SomeNewsChannel","include_partials":false}', 'startYouTubeLiveTranscription by channel');
+
+  // Exactly one of video_id, url or channel, checked before anything is sent.
+  calls.length = 0;
+  const bads = [
+    {}, { language: 'en' }, { video_id: '', channel: '' },
+    { video_id: YT_VIDEO_ID, url: 'https://youtu.be/n6IyJ5RNt9I' },
+    { url: 'https://www.youtube.com/@SomeNewsChannel', channel: '@SomeNewsChannel' },
+    { video_id: YT_VIDEO_ID, channel: '@SomeNewsChannel' },
+    { video_id: YT_VIDEO_ID, url: 'https://youtu.be/n6IyJ5RNt9I', channel: '@SomeNewsChannel' },
+    { room_id: '7705498471838665494' }, { username: 'streamer' },
+  ];
+  for (const bad of bads) {
+    const err = await client.startYouTubeLiveTranscription(bad).catch((e) => e);
+    assert(err instanceof sdk.VidNavigatorError && err.message === 'Pass exactly one of video_id, url or channel', `startYouTubeLiveTranscription refuses ${JSON.stringify(bad)}`, err && err.message);
+  }
+  const noPayload = await client.startYouTubeLiveTranscription(undefined).catch((e) => e);
+  assert(noPayload instanceof sdk.VidNavigatorError && noPayload.message.includes('exactly one'), 'startYouTubeLiveTranscription refuses no payload');
+  const tiktokRefusal = await client.startTikTokLiveTranscription({ video_id: YT_VIDEO_ID }).catch((e) => e);
+  assert(tiktokRefusal instanceof sdk.VidNavigatorError && tiktokRefusal.message === 'Pass exactly one of room_id, username or url', 'the TikTok start keeps its own check and message');
+  assert(calls.length === 0, 'refused starts never reach the API');
+
+  // List, get, stop: the YouTube paths, read into the YouTube classes.
+  reply = { status: 'success', data: { sessions: [youtubeSessionJSON(), youtubeSessionJSON({ id: OTHER_LIVE_SESSION_ID, status: 'ended', end_reason: 'live_ended' })] } };
+  const listed = await client.listYouTubeLiveTranscriptions({ status: 'all' });
+  call = calls.pop();
+  assert(call.method === 'GET' && call.url === '/youtube/live/transcribe' && call.params.status === 'all' && call.data === undefined, 'listYouTubeLiveTranscriptions gets /youtube/live/transcribe and passes status');
+  assert(listed.sessions.length === 2 && listed.sessions.every((s) => s instanceof sdk.YouTubeLiveTranscriptionSession && s.platform === 'youtube'), 'listYouTubeLiveTranscriptions parses YouTube sessions');
+  assert(!listed.sessions[1].isActive && listed.sessions[1].end_reason === 'live_ended', 'an ended YouTube session');
+  reply = { status: 'success', data: {} };
+  assert((await client.listYouTubeLiveTranscriptions()).sessions.length === 0 && calls.pop().params === undefined, 'listYouTubeLiveTranscriptions: no query by default, no session');
+
+  reply = {
+    status: 'success',
+    data: {
+      session: youtubeSessionJSON(),
+      segments: [liveSegmentJSON(56, 'Good evening.'), liveSegmentJSON(57, 'Here is the news.')],
+      partial: { text: 'Tonight', start: 343.1 },
+      pagination: { after_seq: 55, next_after_seq: 57, has_more: false },
+    },
+  };
+  const page = await client.getYouTubeLiveTranscription(YT_SESSION_ID, { after_seq: 55, limit: 2 });
+  call = calls.pop();
+  assert(call.method === 'GET' && call.url === `/youtube/live/transcribe/${YT_SESSION_ID}` && call.params.after_seq === 55 && call.params.limit === 2, 'getYouTubeLiveTranscription gets /youtube/live/transcribe/{session_id} with after_seq / limit');
+  assert(page.session instanceof sdk.YouTubeLiveTranscriptionSession && page.session.platform === 'youtube', 'YouTube get result: a YouTube session');
+  assert(page.segments.length === 2 && page.segments.every((s) => s instanceof sdk.LiveTranscriptSegment && !(s instanceof sdk.TikTokLiveTranscriptSegment)), 'YouTube get result: LiveTranscriptSegments');
+  assert(page.segments[1].seq === 57 && page.segments[1].text === 'Here is the news.' && page.segments[1].timestamp instanceof Date, 'YouTube get result: segment fields');
+  assert(page.partial.text === 'Tonight' && page.pagination.next_after_seq === 57 && page.pagination.has_more === false, 'YouTube get result: partial and pagination');
+  await client.getYouTubeLiveTranscription(YT_SESSION_ID);
+  assert(calls.pop().params === undefined, 'getYouTubeLiveTranscription without query');
+  await client.getYouTubeLiveTranscription('a/b?c');
+  assert(calls.pop().url === '/youtube/live/transcribe/a%2Fb%3Fc', 'getYouTubeLiveTranscription encodes the session id in the path');
+
+  reply = { status: 'success', data: { session: youtubeSessionJSON({ stop_requested: true }) } };
+  const stopping = await client.stopYouTubeLiveTranscription(YT_SESSION_ID);
+  call = calls.pop();
+  assert(call.method === 'DELETE' && call.url === `/youtube/live/transcribe/${YT_SESSION_ID}` && call.data === undefined, 'stopYouTubeLiveTranscription deletes /youtube/live/transcribe/{session_id}');
+  assert(stopping.session instanceof sdk.YouTubeLiveTranscriptionSession && stopping.session.stop_requested === true, 'YouTube stop result: stop_requested until the session has ended');
+
+  calls.length = 0;
+  for (const [label, run] of [
+    ['getYouTubeLiveTranscription', () => client.getYouTubeLiveTranscription('')],
+    ['stopYouTubeLiveTranscription', () => client.stopYouTubeLiveTranscription(undefined)],
+  ]) {
+    const err = await run().catch((e) => e);
+    assert(err instanceof sdk.VidNavigatorError && err.message.includes('session_id'), `${label} refuses a missing session id`);
+  }
+  assert(calls.length === 0, 'YouTube calls without a session id never reach the API');
+
+  // platform: as the API sends it, else the platform of the class.
+  assert(sdk.YouTubeLiveTranscriptionSession.fromJSON({ id: 's', status: 'listening' }).platform === 'youtube', 'a YouTube session read without platform says youtube');
+  assert(sdk.TikTokLiveTranscriptionSession.fromJSON({ id: 's', status: 'listening' }).platform === 'tiktok', 'a TikTok session read without platform says tiktok');
+  assert(sdk.TikTokLiveTranscriptionSession.fromJSON(liveSessionJSON({ platform: 'tiktok' })).platform === 'tiktok', 'a TikTok session keeps the platform the API sends');
+  const generic = sdk.LiveTranscriptionSession.fromJSON(youtubeSessionJSON());
+  assert(generic.platform === 'youtube' && generic.room.id === YT_VIDEO_ID, 'LiveTranscriptionSession reads a session of either platform');
+  const parsed = sdk.youtubeLiveTranscriptionResultFromJSON({ session: youtubeSessionJSON(), pagination: { after_seq: 0, next_after_seq: 0, has_more: false } });
+  assert(parsed.session instanceof sdk.YouTubeLiveTranscriptionSession && parsed.segments.length === 0 && parsed.partial === null, 'youtubeLiveTranscriptionResultFromJSON: no segment, no partial');
+
+  // 201 (started) and 200 (already running), through the real request path.
+  const real = new sdk.VidNavigatorClient({ apiKey: 'k' });
+  const http = makeHttpStub(real);
+  http.on('POST /youtube/live/transcribe', [201, { status: 'success', data: startData }], [200, { status: 'success', data: { ...startData, session: youtubeSessionJSON() } }]);
+  const first = await real.startYouTubeLiveTranscription({ channel: '@SomeNewsChannel' });
+  const again = await real.startYouTubeLiveTranscription({ video_id: YT_VIDEO_ID });
+  assert(first.session.status === 'starting' && again.session.id === first.session.id && again.session.status === 'listening', 'startYouTubeLiveTranscription: a 201 is the session started, a 200 the running one');
+  http.on(`DELETE /youtube/live/transcribe/${YT_SESSION_ID}`, [200, { status: 'success', data: { session: youtubeSessionJSON({ status: 'ended', end_reason: 'stopped' }) } }]);
+  assert((await real.stopYouTubeLiveTranscription(YT_SESSION_ID)).session.end_reason === 'stopped' && http.last().method === 'DELETE', 'stopYouTubeLiveTranscription through the real request path');
+}
+
+async function runYouTubeLiveTranscriptionErrorTests() {
+  const client = new sdk.VidNavigatorClient({ apiKey: 'test-key' });
+  const http = makeHttpStub(client);
+  const error = (code, message, extra = {}) => ({ status: 'error', error: code, error_code: code, message, ...extra });
+  const START = 'POST /youtube/live/transcribe';
+  const ONE = `/youtube/live/transcribe/${YT_SESSION_ID}`;
+  const start = () => client.startYouTubeLiveTranscription({ channel: '@SomeNewsChannel' });
+  const cases = [
+    ['start 404 live_not_found', START, start, 404, error('live_not_found', 'This channel is not live now'), sdk.NotFoundError],
+    ['start 409 live_ended', START, start, 409, error('live_ended', 'This video is not live now'), sdk.LiveEndedError],
+    ['start 502 live_unavailable', START, start, 502, error('live_unavailable', 'YouTube did not serve this live'), sdk.ServerError],
+    ['start 400 invalid_video_id', START, start, 400, error('invalid_video_id', 'video_id must be a YouTube video ID'), sdk.BadRequestError],
+    ['start 400 invalid_language', START, start, 400, error('invalid_language', 'language must be a two-letter code'), sdk.BadRequestError],
+    ['start 400 request_body_required', START, start, 400, error('request_body_required', 'Please provide video_id, url or channel'), sdk.BadRequestError],
+    ['start 400 invalid_url', START, start, 400, error('invalid_url', 'url is not a YouTube live or channel URL'), sdk.BadRequestError],
+    ['start 400 invalid_channel', START, start, 400, error('invalid_channel', 'channel must be a @handle, a channel URL or a channel ID'), sdk.BadRequestError],
+    ['start 402 insufficient_credits', START, start, 402, error('insufficient_credits', 'Insufficient credits'), sdk.InsufficientCreditsError],
+    ['start 403 access_denied', START, start, 403, error('access_denied', 'LIVE transcription is not enabled for your organization'), sdk.AccessDeniedError],
+    ['start 429 too_many_active_sessions', START, start, 429, error('too_many_active_sessions', 'Your organization already transcribes 5 LIVEs at once'), sdk.TooManyActiveSessionsError],
+    ['start 429 rate_limit_exceeded', START, start, 429, error('rate_limit_exceeded', 'Too many requests'), sdk.RateLimitExceededError],
+    ['start 503 system_overload', START, start, 503, error('system_overload', 'LIVE transcription is at full capacity right now', { retry_after_seconds: 60 }), sdk.SystemOverloadError],
+    ['start 401', START, start, 401, error('invalid_api_key', 'Invalid API key'), sdk.AuthenticationError],
+    ['get 404 session_not_found', `GET ${ONE}`, () => client.getYouTubeLiveTranscription(YT_SESSION_ID), 404, error('session_not_found', 'No YouTube LIVE transcription session with this id'), sdk.NotFoundError],
+    ['stop 404 session_not_found', `DELETE ${ONE}`, () => client.stopYouTubeLiveTranscription(YT_SESSION_ID), 404, error('session_not_found', 'No YouTube LIVE transcription session with this id'), sdk.NotFoundError],
+    ['list 403 access_denied', 'GET /youtube/live/transcribe', () => client.listYouTubeLiveTranscriptions(), 403, error('access_denied', 'Not enabled for your organization'), sdk.AccessDeniedError],
+  ];
+  const thrown = {};
+  for (const [label, route, run, status, body, Cls] of cases) {
+    http.on(route, [status, body]);
+    const e = await run().then(() => null, (err) => err);
+    thrown[label] = e;
+    assert(e instanceof Cls && e.name === Cls.name, `YouTube ${label} throws ${Cls.name}`, e && `${e.name}: ${e.message}`);
+    if (e) {
+      assert(e.status_code === status && e.error_code === body.error && e.error_message === body.message, `YouTube ${label} error carries status_code / error_code / the API's message`);
+    }
+  }
+  assert(!(thrown['start 429 too_many_active_sessions'] instanceof sdk.RateLimitExceededError), 'YouTube too_many_active_sessions is not a RateLimitExceededError');
+  assert(thrown['start 503 system_overload'].retry_after_seconds === 60, 'YouTube system_overload carries retry_after_seconds');
+}
+
+async function runYouTubeLiveEventStreamTests() {
+  const S1 = YT_SESSION_ID;
+  const EVENTS_URL = 'https://api.vidnavigator.com/v1/youtube/live/transcribe/events';
+  const yt = (data) => ({ ...data, platform: 'youtube' });
+  const startedData = yt({ session_id: S1, status: 'listening', started_at: '2026-12-07T18:00:01.000Z' });
+  const finalData = (seq, text) => yt({ session_id: S1, ...liveSegmentJSON(seq, text) });
+  const endedData = yt({ session_id: S1, status: 'ended', end_reason: 'live_ended', error: null, duration_seconds: 3600.5, segments_count: 2, ended_at: '2026-12-07T19:00:00.000Z' });
+
+  // One connection: every kind of event, and the end of the session.
+  {
+    const { client, calls } = makeStreamClient([{
+      chunks: [
+        'retry: 3000\n\n',
+        sseEvent('started', startedData, 101) + sseEvent('final', finalData(1, 'Good evening.'), 103),
+        sseEvent('partial', yt({ session_id: S1, text: 'Here', start: 7 })) + sseEvent('final', finalData(2, 'Here is the news.'), 107) + sseEvent('ended', endedData, 110),
+      ],
+      end: 'hang',
+    }]);
+    const got = await collectEvents(client.streamYouTubeLiveTranscriptionEvents({ session_id: S1, after: 0 }));
+    assert(calls.length === 1 && calls[0].url === `${EVENTS_URL}?session_id=${S1}&after=0`, `the YouTube stream reads /youtube/live/transcribe/events (${calls[0] && calls[0].url})`);
+    assert(calls[0].headers['X-API-Key'] === 'test-key' && calls[0].headers.Accept === 'text/event-stream', 'the YouTube stream sends the API key and asks for an event stream');
+    assert(got.map((e) => e.event).join(',') === 'started,final,partial,final,ended', `YouTube events in order (${got.map((e) => e.event)})`);
+    assert(got.map((e) => e.id).join(',') === '101,103,,107,110', 'YouTube event ids: numbers that can skip some, none on a partial');
+    assert(got.every((e) => e.platform === 'youtube' && e.session_id === S1), 'every YouTube event says platform youtube');
+    assert(got[0].data.status === 'listening' && got[0].data.started_at instanceof Date, 'YouTube started event data');
+    assert(got[1].data instanceof sdk.LiveTranscriptSegment && !(got[1].data instanceof sdk.TikTokLiveTranscriptSegment) && got[1].data.text === 'Good evening.', 'a YouTube final event carries a LiveTranscriptSegment');
+    assert(!('platform' in got[1].data) && !('session_id' in got[1].data), 'the segment of a final event has neither platform nor session_id of its own');
+    assert(got[2].data.text === 'Here' && got[2].data.start === 7, 'YouTube partial event data');
+    assert(got[4].data.end_reason === 'live_ended' && got[4].data.duration_seconds === 3600.5 && got[4].data.ended_at instanceof Date, 'YouTube ended event data');
+    assert(calls[0].cancelled && calls[0].init.signal.aborted, 'the YouTube stream finishes after its session\'s ended event and closes the connection');
+  }
+
+  // A dropped connection: the stream resumes after the last id, on the YouTube path.
+  await withFakeClock(async () => {
+    const { client, calls } = makeStreamClient([
+      { chunks: [sseEvent('final', finalData(1, 'One.'), 12)] },
+      { chunks: [sseEvent('ended', endedData, 15)], end: 'hang' },
+    ]);
+    const got = await collectEvents(client.streamYouTubeLiveTranscriptionEvents({ session_id: S1 }));
+    assert(got.length === 2 && calls.length === 2, 'the YouTube stream reconnects after a close');
+    assert(calls[1].headers['Last-Event-ID'] === '12' && calls[1].url === `${EVENTS_URL}?session_id=${S1}&after=12`, 'the YouTube stream resumes after the last event id');
+  });
+
+  // A refusal is thrown, never retried.
+  {
+    const { client, calls } = makeStreamClient([{ status: 404, body: { status: 'error', error: 'session_not_found', error_code: 'session_not_found', message: 'No session with this id in your organization' } }]);
+    const err = await collectEvents(client.streamYouTubeLiveTranscriptionEvents({ session_id: LIVE_SESSION_ID })).then(() => null, (e) => e);
+    assert(err instanceof sdk.NotFoundError && err.error_code === 'session_not_found' && calls.length === 1, 'the YouTube stream throws session_not_found (e.g. a TikTok session id), not retried');
+  }
+  {
+    const { client, calls } = makeStreamClient([{ chunks: [] }]);
+    const err = await collectEvents(client.streamYouTubeLiveTranscriptionEvents({ after: -1 })).then(() => null, (e) => e);
+    assert(err instanceof sdk.VidNavigatorError && err.message.includes('after') && calls.length === 0, 'the YouTube stream refuses an after that is not an event id');
+  }
+  {
+    const { client, calls } = makeStreamClient([{ chunks: [] }], { baseURL: 'http://localhost:5001/v1/' });
+    await collectEvents(client.streamYouTubeLiveTranscriptionEvents({ reconnect: false }));
+    assert(calls[0].url === 'http://localhost:5001/v1/youtube/live/transcribe/events', `the YouTube stream follows the client's baseURL (${calls[0].url})`);
+  }
+
+  // The typed event, built from a name and a JSON object: platform from the event, else the stream's.
+  const bare = sdk.youtubeLiveTranscriptionEventFromJSON('final', 7, { session_id: S1, ...liveSegmentJSON(1, 'One.') });
+  assert(bare.platform === 'youtube' && bare.data instanceof sdk.LiveTranscriptSegment, 'youtubeLiveTranscriptionEventFromJSON: platform youtube when the event does not say it');
+  assert(sdk.tiktokLiveTranscriptionEventFromJSON('started', 1, { session_id: S1, status: 'listening' }).platform === 'tiktok', 'tiktokLiveTranscriptionEventFromJSON: platform tiktok when the event does not say it');
+  assert(sdk.youtubeLiveTranscriptionEventFromJSON('unknown', 7, { session_id: S1 }) === undefined && sdk.youtubeLiveTranscriptionEventFromJSON('final', 7, null) === undefined, 'youtubeLiveTranscriptionEventFromJSON: unknown name or no object gives undefined');
+
+  // TikTok events say their platform too, and still carry a TikTokLiveTranscriptSegment.
+  {
+    const { client } = makeStreamClient([{ chunks: [sseEvent('final', { ...liveSegmentJSON(1, 'One.'), session_id: LIVE_SESSION_ID, platform: 'tiktok' }, 1)] }]);
+    const got = await collectEvents(client.streamTikTokLiveTranscriptionEvents({ reconnect: false }));
+    assert(got.length === 1 && got[0].platform === 'tiktok' && got[0].data instanceof sdk.TikTokLiveTranscriptSegment, 'a TikTok event says platform tiktok and carries a TikTokLiveTranscriptSegment');
+  }
+}
+
 // --- YouTube lists without AI: listYouTubeSearch / listYouTubeLive / listYouTubeChannelVideos ---
 async function runYouTubeListTests() {
   // The timeout is raised to 60 s for these calls only, and never lowered.
@@ -3137,6 +3405,9 @@ runClientMethodTests()
   .then(runLiveTranscriptionTests)
   .then(runLiveTranscriptionErrorTests)
   .then(runLiveEventStreamTests)
+  .then(runYouTubeLiveTranscriptionTests)
+  .then(runYouTubeLiveTranscriptionErrorTests)
+  .then(runYouTubeLiveEventStreamTests)
   .then(runOperationTests)
   .then(runWatchTests)
   .then(runScenesTests)
