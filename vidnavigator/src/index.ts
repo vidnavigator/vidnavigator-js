@@ -88,7 +88,7 @@ export type { FetchLike, FetchLikeResponse, FetchLikeReader } from './sse';
 export type { TaskStatus, PollableTask, PollOptions, JobOperation, SubmitOptions, RunOptions, JobInfo } from './jobs';
 
 /** SDK version (keep in sync with package.json) */
-export const SDK_VERSION = '3.7.0';
+export const SDK_VERSION = '4.0.0';
 
 /**
  * A LIVE room usually answers in 1-5 s, up to ~30 s when the API has to open a TikTok page, and two
@@ -153,15 +153,10 @@ export type TranscribeInput = {
   all_videos?: boolean;
 } & WebhookOption;
 
-/** @deprecated No longer used by the API; ignored. */
-export type WatchDetail = 'low' | 'auto' | 'high';
-
 /** Input for {@link VidNavigatorClient.watch}. A plain string is treated as `video_url`. */
 export type WatchInput = {
   /** `?img_index=N` selects one video of an Instagram carousel or a Snapchat highlight. */
   video_url: string;
-  /** @deprecated No longer used by the API; ignored. */
-  detail?: WatchDetail;
   /** Default true. `false` returns the scenes only: the result has no `transcript`. */
   include_transcript?: boolean;
   /** Return the transcript as a single string instead of segments. */
@@ -343,6 +338,10 @@ export interface ExtractDataResult {
  */
 export type YouTubeSearchFocus = 'relevance' | 'recency' | 'popularity' | 'brevity';
 
+/**
+ * The parameters of the AI search: {@link VidNavigatorClient.searchYouTube} with `analyze: true`
+ * ({@link SearchYouTubeAIPayload}).
+ */
 export type SearchYouTubePayload = {
   query: string;
   use_enhanced_search?: boolean;
@@ -358,6 +357,7 @@ export type SearchYouTubePayload = {
   include_usage?: boolean;
 };
 
+/** Answer of the AI search: {@link VidNavigatorClient.searchYouTube} with `analyze: true`. */
 export type SearchYouTubeResult = {
   results: VideoSearchResult[];
   query: string;
@@ -449,7 +449,37 @@ export type ListYouTubeLivePayload = {
   include_usage?: boolean;
 };
 
-/** Answer of {@link VidNavigatorClient.listYouTubeSearch} and {@link VidNavigatorClient.listYouTubeLive}. */
+/**
+ * Payload of {@link VidNavigatorClient.searchYouTube} for the AI search: `analyze: true` and the
+ * parameters of the AI search. The answer is a {@link SearchYouTubeResult}.
+ */
+export type SearchYouTubeAIPayload = SearchYouTubePayload & {
+  /** `true`: the AI search, each video analysed and ranked against the query. */
+  analyze: true;
+};
+
+/**
+ * Payload of {@link VidNavigatorClient.searchYouTube} without AI, the default: YouTube's own
+ * results, with the parameters of {@link VidNavigatorClient.listYouTubeSearch}. The answer is a
+ * {@link ListYouTubeSearchResult}.
+ */
+export type SearchYouTubeListPayload = ListYouTubeSearchPayload & {
+  /** `false` or left out: YouTube's own results, without AI. Pass `true` for the AI search. */
+  analyze?: false;
+};
+
+/**
+ * Payload of {@link VidNavigatorClient.searchYouTube} when `analyze` is a `boolean` known only at
+ * run time: {@link SearchYouTubeAIPayload} when it is `true`, {@link SearchYouTubeListPayload}
+ * (with `analyze: false`) when it is `false`. The answer is a {@link SearchYouTubeResult} or a
+ * {@link ListYouTubeSearchResult}.
+ */
+export type SearchYouTubeFlagPayload = SearchYouTubeAIPayload | (ListYouTubeSearchPayload & { analyze: false });
+
+/**
+ * Answer of {@link VidNavigatorClient.searchYouTube} without AI (the default),
+ * {@link VidNavigatorClient.listYouTubeSearch} and {@link VidNavigatorClient.listYouTubeLive}.
+ */
 export type ListYouTubeSearchResult = {
   /** In YouTube's order, or most viewed first with `focus: 'popularity'`. */
   results: YouTubeListedVideo[];
@@ -665,6 +695,61 @@ function youtubeListBody(payload: object | undefined, first: 'query' | 'channel'
   return given;
 }
 
+/** Parameters of the AI search only: `searchYouTube` refuses them without `analyze: true`. */
+const YOUTUBE_AI_SEARCH_ONLY: ReadonlyArray<keyof SearchYouTubePayload> = [
+  'use_enhanced_search',
+  'start_year',
+  'end_year',
+  'duration',
+];
+
+/** `focus` values of the AI search only: without AI, `focus` is `relevance` or `popularity`. */
+const YOUTUBE_AI_SEARCH_ONLY_FOCUS: ReadonlyArray<string> = ['recency', 'brevity'];
+
+/** Parameters of YouTube's own results only: `searchYouTube` refuses them with `analyze: true`. */
+const YOUTUBE_LIST_SEARCH_ONLY: ReadonlyArray<keyof ListYouTubeSearchPayload> = [
+  'upload_date',
+  'include_shorts',
+  'type',
+  'length',
+  'features',
+  'country',
+  'cursor',
+];
+
+/**
+ * Which search `searchYouTube` makes: `true` for the AI search (`analyze: true`), `false` for
+ * YouTube's own results (`analyze` false or left out). A parameter of the other search (one that
+ * is neither undefined nor null) throws before anything is sent, in one message naming every such
+ * parameter and the `analyze` they need; so does `analyze: true` without `query`.
+ */
+function youtubeSearchAnalyzes(payload: object | undefined): boolean {
+  const fields = (payload ?? {}) as Record<string, unknown>;
+  const given = (key: string) => fields[key] !== undefined && fields[key] !== null;
+  const refuse = (names: ReadonlyArray<string>, mode: string) => {
+    const other = names.filter(given);
+    if (other.length) {
+      throw new VidNavigatorError(`${other.join(', ')} ${other.length === 1 ? 'needs' : 'need'} ${mode}`);
+    }
+  };
+  const analyze = fields.analyze;
+  if (given('analyze') && typeof analyze !== 'boolean') {
+    throw new VidNavigatorError('analyze must be true (the AI search) or false (the search without AI, the default)');
+  }
+  if (analyze === true) {
+    refuse(YOUTUBE_LIST_SEARCH_ONLY, 'analyze: false (the search without AI)');
+    if (!(typeof fields.query === 'string' && fields.query)) {
+      throw new VidNavigatorError('Pass query: the AI search (analyze: true) needs one');
+    }
+    return true;
+  }
+  refuse(YOUTUBE_AI_SEARCH_ONLY, 'analyze: true (the AI search)');
+  if (typeof fields.focus === 'string' && YOUTUBE_AI_SEARCH_ONLY_FOCUS.includes(fields.focus)) {
+    throw new VidNavigatorError(`focus: '${fields.focus}' needs analyze: true (the AI search)`);
+  }
+  return false;
+}
+
 function requireSessionId(session_id: string): string {
   if (!session_id || typeof session_id !== 'string') {
     throw new VidNavigatorError('session_id is required: the id of a LIVE transcription session');
@@ -672,11 +757,9 @@ function requireSessionId(session_id: string): string {
   return encodeURIComponent(session_id);
 }
 
-/** The body of a watch job. A deprecated `detail` is accepted but never sent: the API no longer uses it. */
+/** The body of a watch job: a plain string is the `video_url`. */
 function watchBody(input: string | WatchInput): Record<string, unknown> {
-  if (typeof input === 'string') return { video_url: input };
-  const { detail: _detail, ...rest } = input;
-  return rest;
+  return typeof input === 'string' ? { video_url: input } : input;
 }
 
 function buildAsyncJobParams(options?: SubmitOptions): Record<string, string> | undefined {
@@ -742,18 +825,6 @@ function buildTikTokPollParams(query?: {
   // The TikTok pollers expect include_usage as a query string value.
   if (query.include_usage) params.include_usage = 'true';
   return params;
-}
-
-const _deprecationWarned = new Set<string>();
-
-function warnDeprecated(oldName: string, newName: string): void {
-  if (_deprecationWarned.has(oldName)) return;
-  _deprecationWarned.add(oldName);
-  if (typeof console !== 'undefined' && typeof console.warn === 'function') {
-    console.warn(
-      `[vidnavigator] ${oldName}() is deprecated and will be removed in a future release; use ${newName}() instead.`
-    );
-  }
 }
 
 export class VidNavigatorClient {
@@ -1048,16 +1119,6 @@ export class VidNavigatorClient {
       transcript: transcriptFromJSON(response.data.transcript)!,
       usage: response.usage ? UsageBlock.fromJSON(response.usage) : undefined,
     };
-  }
-
-  /**
-   * @deprecated There is now a single `/transcript` endpoint that auto-detects the
-   * platform. Use {@link VidNavigatorClient.getTranscript} instead. This alias
-   * forwards to `getTranscript` and will be removed in a future release.
-   */
-  async getYouTubeTranscript(payload: TranscriptRequestPayload): Promise<TranscriptResult> {
-    warnDeprecated('getYouTubeTranscript', 'getTranscript');
-    return this.getTranscript(payload);
   }
 
   /**
@@ -1656,14 +1717,51 @@ export class VidNavigatorClient {
 
   //region --- Search ---
   /**
-   * Search YouTube for videos with AI analysis and ranking.
+   * Search YouTube with AI (`analyze: true`): each video analysed and ranked against the query
+   * (`POST /youtube/search` with `analyze: true`). Takes `use_enhanced_search`, `start_year`,
+   * `end_year`, `focus` (`'relevance'`, `'recency'`, `'popularity'` or `'brevity'`), `duration`,
+   * `max_results` and `include_usage`.
    *
    * If the account runs out of `residential_request` credits mid-search, the API
    * returns HTTP 402 with `status: "partial"` and the videos analysed so far. The
    * SDK surfaces that partial payload (results, `status: "partial"`, `error_code`,
    * and `usage` when requested) instead of throwing.
+   *
+   * A parameter of YouTube's own results (`upload_date`, `include_shorts`, `type`, `length`,
+   * `features`, `country`, `cursor`) throws `VidNavigatorError` before anything is sent, e.g.
+   * `cursor needs analyze: false (the search without AI)`; so does a missing `query`.
    */
-  async searchYouTube(payload: SearchYouTubePayload): Promise<SearchYouTubeResult> {
+  searchYouTube(payload: SearchYouTubeAIPayload): Promise<SearchYouTubeResult>;
+  /**
+   * Search YouTube without AI, the default (`analyze` false or left out): YouTube's own results,
+   * exactly as {@link VidNavigatorClient.listYouTubeSearch} returns them (`POST /youtube/search`
+   * with `analyze: false`), with the same parameters, a `cursor` for the next page and the same
+   * errors. Pass `analyze: true` for the AI search.
+   *
+   * A parameter of the AI search (`use_enhanced_search`, `start_year`, `end_year`, `duration`,
+   * `focus: 'recency'` or `'brevity'`) throws `VidNavigatorError` before anything is sent, e.g.
+   * `start_year needs analyze: true (the AI search)`.
+   */
+  searchYouTube(payload: SearchYouTubeListPayload): Promise<ListYouTubeSearchResult>;
+  /**
+   * Search YouTube with `analyze` given as a `boolean` that is not known in advance (a flag of
+   * yours): the AI search when it is `true`, YouTube's own results when it is `false`. The answer
+   * is either result; with `analyze: true` or no `analyze` written out, TypeScript knows which.
+   * The parameters of each search, and the local refusals, are those of the two forms above.
+   */
+  searchYouTube(payload: SearchYouTubeFlagPayload): Promise<SearchYouTubeResult | ListYouTubeSearchResult>;
+  async searchYouTube(
+    payload: SearchYouTubeFlagPayload | SearchYouTubeListPayload
+  ): Promise<SearchYouTubeResult | ListYouTubeSearchResult> {
+    if (youtubeSearchAnalyzes(payload)) {
+      return this.searchYouTubeWithAI({ ...(payload as SearchYouTubeAIPayload), analyze: true });
+    }
+    const { analyze: _analyze, ...rest } = (payload ?? {}) as SearchYouTubeListPayload;
+    return this.listYouTubeSearch(rest);
+  }
+
+  /** The AI search: posts the payload as given, with `analyze: true`, and parses the answer. */
+  private async searchYouTubeWithAI(payload: SearchYouTubeAIPayload): Promise<SearchYouTubeResult> {
     let response: {
       status?: 'success' | 'partial';
       error_code?: string;
@@ -1699,18 +1797,10 @@ export class VidNavigatorClient {
   }
 
   /**
-   * @deprecated Use {@link VidNavigatorClient.searchYouTube} instead. This alias forwards to
-   * `searchYouTube` (`POST /youtube/search`) and will be removed in a future release.
-   */
-  async searchVideos(payload: SearchYouTubePayload): Promise<SearchYouTubeResult> {
-    warnDeprecated('searchVideos', 'searchYouTube');
-    return this.searchYouTube(payload);
-  }
-
-  /**
    * YouTube's own search results, without AI (`POST /youtube/search` with `analyze: false`): each
    * video as YouTube lists it, with its title, length, views, age and channel, and Shorts and live
-   * broadcasts flagged. Up to 100 results per call (`max_results`, default 20).
+   * broadcasts flagged. Up to 100 results per call (`max_results`, default 20). The same as
+   * {@link VidNavigatorClient.searchYouTube} without `analyze`.
    *
    * Filters: `upload_date`, `type` (`'all'`, `'videos'` without Shorts, `'shorts'` Shorts only),
    * `length` (`'short'`, `'medium'`, `'long'`), `features` (all must match) and `include_shorts`.

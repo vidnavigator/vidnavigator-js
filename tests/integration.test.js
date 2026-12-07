@@ -70,11 +70,7 @@ async function run() {
       u.usage.searchRequest,
       u.usage.analysisRequest,
       u.usage.transcriptionHour,
-      u.usage.videoTranscripts,
-      u.usage.youtubeTranscripts,
-      u.usage.videoSearches,
-      u.usage.videoAnalyses,
-      u.usage.videoUploads,
+      u.usage.watchHour,
     ].filter(Boolean);
     assert(activityCounts.some((count) => count instanceof sdk.ActivityCount), 'getUsage activity count');
     assert(u.channelsIndexed instanceof sdk.CapacityMetric, 'getUsage channelsIndexed');
@@ -682,10 +678,10 @@ async function run() {
   }
 
   // ── Search YouTube (with max_results + timeout) ──
-  console.log('--- searchYouTube ---');
+  console.log('--- searchYouTube (analyze: true) ---');
   try {
     const sr = await withTimeout(
-      client.searchYouTube({ query: 'nodejs tip', max_results: 2, focus: 'relevance', include_usage: true }),
+      client.searchYouTube({ query: 'nodejs tip', analyze: true, max_results: 2, focus: 'relevance', include_usage: true }),
       120000, 'searchYouTube'
     );
     assert(typeof sr.query === 'string', 'searchYouTube echoed query');
@@ -701,7 +697,7 @@ async function run() {
   } catch (e) { fail('searchYouTube', e.message); }
 
   // ── Search YouTube filters: maximum duration, year range, most recent first ──
-  console.log('--- searchYouTube filters ---');
+  console.log('--- searchYouTube filters (analyze: true) ---');
   try {
     // Years of the results that carry a full date (not "3 weeks ago").
     const publishedYears = (results) => results
@@ -712,6 +708,7 @@ async function run() {
     const bounded = await withTimeout(
       client.searchYouTube({
         query: 'how transformers work',
+        analyze: true,
         use_enhanced_search: false,
         duration: 300,
         start_year: 2021,
@@ -726,7 +723,7 @@ async function run() {
     assert(years.length > 0 && years.every((year) => year >= 2021 && year <= 2023), 'searchYouTube keeps to start_year and end_year');
 
     const recent = await withTimeout(
-      client.searchYouTube({ query: 'how transformers work', use_enhanced_search: false, focus: 'recency', max_results: 4 }),
+      client.searchYouTube({ query: 'how transformers work', analyze: true, use_enhanced_search: false, focus: 'recency', max_results: 4 }),
       180000, 'searchYouTube recency'
     );
     const recentYears = publishedYears(recent.results);
