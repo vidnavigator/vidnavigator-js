@@ -1402,6 +1402,8 @@ const ranked = await vn.searchYouTube({ query: 'how to deploy a Node.js app', fo
 | `usage.videoTranscripts`, `youtubeTranscripts`, `videoSearches`, `videoAnalyses`, `videoSceneAnalyses` and `videoUploads` in `getUsage()` | The counters the API sends: `standardRequest`, `residentialRequest`, `searchRequest`, `analysisRequest`, `sceneAnalysisHour`, `transcriptionHour`, `watchHour`, `liveTranscriptionHour`, `frameAnalysis` |
 | `analyzeFileScenes(file_id)` and its answer type `AnalyzeFileScenesResult` | `watchFile(file_id)`, typed `WatchFileResult`: the same call and the same answer |
 | `ExtractionTokenUsage` and `ExtractionTokenUsageJSON`, the former token count of an extraction | `UsageBlock` (`UsageBlockJSON`): the `usage` of an extraction, with its token counts in `usage.analysis_tokens` (`analysisTokens`). `ExtractionResponseJSON.usage` is a `UsageBlockJSON` |
+| `prompt_tokens`, `completion_tokens` and `total_tokens` directly on the `UsageBlock` | `usage.analysis_tokens` (`analysisTokens`): the same counts, read from the `analysis_request` charge. The API no longer sent the flat copies |
+| The 402 code `limit_exceeded` thrown as `InsufficientCreditsError` | Nothing: the API sends `insufficient_credits` since November 2026 (another 402 still throws `PaymentRequiredError`) |
 
 ## What's new in 3.7.0
 
@@ -1446,7 +1448,7 @@ const ranked = await vn.searchYouTube({ query: 'how to deploy a Node.js app', fo
 
 ## What's new in 3.1.0
 
-- **The API's code for "not enough credits" is now `insufficient_credits`** (it was `limit_exceeded`). Both codes throw `InsufficientCreditsError`, a `PaymentRequiredError`; `error_code` carries the code the API sent.
+- **The API's code for "not enough credits" is now `insufficient_credits`** (it was `limit_exceeded`). Both codes threw `InsufficientCreditsError`, a `PaymentRequiredError`, until 4.0.0, which reads `insufficient_credits` only; `error_code` carries the code the API sent.
 - **The same error classes as the Python SDK** (3.1.0): `PaymentRequiredError`, `InsufficientCreditsError`, `StorageQuotaExceededError`, `RateLimitExceededError`, `TooManyActiveJobsError`, `TaskTimeoutError`.
 
 ## What's new in 3.0.2

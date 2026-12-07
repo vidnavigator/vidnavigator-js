@@ -20,8 +20,8 @@ import {
   TooManyActiveSessionsError,
 } from './errors';
 
-/** The codes of a 402 for "not enough credits"; `limit_exceeded` is the API's code for it before November 2026. */
-const INSUFFICIENT_CREDITS_CODES = new Set(['insufficient_credits', 'insufficient_credits_video_search', 'limit_exceeded']);
+/** The codes of a 402 for "not enough credits". */
+const INSUFFICIENT_CREDITS_CODES = new Set(['insufficient_credits', 'insufficient_credits_video_search']);
 
 export function parseApiErrorPayload(data: any): {
   errorCode?: string;

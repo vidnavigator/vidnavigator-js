@@ -180,7 +180,7 @@ assert(sdk.ExtractionTokenUsage === undefined, 'ExtractionTokenUsage is not expo
   assert(ub.analysisTokens.prompt_tokens === 1200, 'UsageBlock.analysisTokens alias');
 }
 
-// --- UsageBlock (legacy flat token fallback + waived) ---
+// --- UsageBlock (waived; tokens only on the analysis_request charge since 4.0.0) ---
 {
   const ub = sdk.UsageBlock.fromJSON({
     charges: [{ service_type: 'transcription_hour', quantity: 0.1, credits: 0, waived: true, credits_saved: 5 }],
@@ -193,8 +193,8 @@ assert(sdk.ExtractionTokenUsage === undefined, 'ExtractionTokenUsage is not expo
   assert(ub.waived && ub.waived.credits_saved === 5, 'UsageBlock.waived.credits_saved');
   assert(ub.charges[0].waived === true, 'UsageCharge.waived');
   assert(ub.credits_remaining_after === undefined, 'UsageBlock.credits_remaining_after is undefined when absent (no credit limit)');
-  const tokens = ub.analysis_tokens;
-  assert(tokens && tokens.total_tokens === 15, 'UsageBlock.analysis_tokens falls back to flat token fields');
+  assert(ub.analysis_tokens === undefined, 'UsageBlock.analysis_tokens no longer reads flat token fields (4.0.0)');
+  assert(!('total_tokens' in ub), 'UsageBlock has no flat token fields (4.0.0)');
 }
 
 // --- TikTok profile models ---
@@ -2133,6 +2133,7 @@ async function runErrorMappingTests() {
   client.client.post = async () => { throw nextError; };
 
   const limit402 = { status: 'error', error: 'insufficient_credits', error_code: 'insufficient_credits', message: 'Less than 60 seconds of transcription credit left' };
+  // The API's former code: no longer read as out of credits (4.0.0), still a PaymentRequiredError.
   const legacy402 = { status: 'error', error: 'limit_exceeded', error_code: 'limit_exceeded', message: 'Not enough credits (code before November 2026)' };
   const jobs429 = { status: 'error', error: 'too_many_active_jobs', message: 'Too many jobs already running' };
   const cases = [
@@ -2141,7 +2142,7 @@ async function runErrorMappingTests() {
     ['tweetStatement submit 402', () => client.tweetStatement('1'), 402, limit402, sdk.InsufficientCreditsError],
     ['tiktokProfile submit 402', () => client.tiktokProfile('https://www.tiktok.com/@a'), 402, limit402, sdk.InsufficientCreditsError],
     ['watch submit 402', () => client.watch('https://x.com/v'), 402, limit402, sdk.InsufficientCreditsError],
-    ['transcribe submit 402 (limit_exceeded)', () => client.transcribe('https://x.com/v'), 402, legacy402, sdk.InsufficientCreditsError],
+    ['transcribe submit 402 (limit_exceeded)', () => client.transcribe('https://x.com/v'), 402, legacy402, sdk.PaymentRequiredError],
     ['getTranscript 402', () => client.getTranscript({ video_url: 'x' }), 402, limit402, sdk.InsufficientCreditsError],
     ['uploadFile 402 (storage full)', () => client.uploadFile({ filePath: __filename }), 402, { status: 'error', error: 'storage_quota_exceeded', message: 'Storage full' }, sdk.StorageQuotaExceededError],
     ['watch.submit 429', () => client.watch.submit('https://x.com/v'), 429, jobs429, sdk.TooManyActiveJobsError],
@@ -2171,6 +2172,11 @@ async function runErrorMappingTests() {
   nextError = axiosError(429, { status: 'error', error: 'rate_limit_exceeded', message: 'Slow down' });
   const plain429 = await client.getTranscript({ video_url: 'x' }).catch((err) => err);
   assert(!(plain429 instanceof sdk.TooManyActiveJobsError), 'plain 429 is not TooManyActiveJobsError');
+
+  nextError = axiosError(402, legacy402);
+  const former402 = await client.transcribe('https://x.com/v').catch((err) => err);
+  assert(former402 instanceof sdk.PaymentRequiredError && !(former402 instanceof sdk.InsufficientCreditsError),
+    'the former code limit_exceeded is a plain PaymentRequiredError (4.0.0)');
 
   nextError = axiosError(402, { status: 'partial', error_code: 'insufficient_credits_video_search', data: { results: [], query: 'q', total_found: 0 } });
   const partial = await client.searchYouTube({ query: 'q', analyze: true });

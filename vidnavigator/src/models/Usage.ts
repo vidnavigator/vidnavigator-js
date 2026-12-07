@@ -59,10 +59,6 @@ export interface UsageBlockJSON {
   /** Credits left on the account (monthly + purchased) after this request's charges. Absent on plans without a credit limit. */
   credits_remaining_after?: number;
   waived?: { credits_saved: number };
-  /** Legacy flat token fields. Some /extract/* responses may still echo these. */
-  prompt_tokens?: number;
-  completion_tokens?: number;
-  total_tokens?: number;
 }
 
 /**
@@ -70,8 +66,7 @@ export interface UsageBlockJSON {
  * Lists every meter charged during the request plus the credits actually deducted.
  *
  * LLM token counts live nested inside the `analysis_request` charge; use the
- * {@link UsageBlock.analysis_tokens} accessor to read them (it falls back to the
- * legacy flat token fields when present).
+ * {@link UsageBlock.analysis_tokens} accessor to read them.
  */
 export class UsageBlock {
   charges: UsageCharge[];
@@ -82,19 +77,12 @@ export class UsageBlock {
    */
   credits_remaining_after?: number;
   waived?: { credits_saved: number };
-  /** Legacy flat token fields, only present on some /extract/* responses. */
-  prompt_tokens?: number;
-  completion_tokens?: number;
-  total_tokens?: number;
 
   constructor(data: UsageBlockJSON) {
     this.charges = (data.charges ?? []).map(UsageCharge.fromJSON);
     this.total_credits = data.total_credits;
     this.credits_remaining_after = data.credits_remaining_after;
     this.waived = data.waived;
-    this.prompt_tokens = data.prompt_tokens;
-    this.completion_tokens = data.completion_tokens;
-    this.total_tokens = data.total_tokens;
   }
 
   /** Return the consolidated charge entry for a given meter, if present. */
@@ -107,25 +95,9 @@ export class UsageBlock {
     return this.charge_for(service_type);
   }
 
-  /**
-   * LLM token tally for this request. Reads the `tokens` object from the
-   * `analysis_request` charge, falling back to legacy flat token fields.
-   */
+  /** LLM token tally for this request: the `tokens` object of the `analysis_request` charge. */
   get analysis_tokens(): UsageTokens | undefined {
-    const analysis = this.charge_for('analysis_request');
-    if (analysis?.tokens) return analysis.tokens;
-    if (
-      this.prompt_tokens !== undefined ||
-      this.completion_tokens !== undefined ||
-      this.total_tokens !== undefined
-    ) {
-      return {
-        prompt_tokens: this.prompt_tokens,
-        completion_tokens: this.completion_tokens,
-        total_tokens: this.total_tokens,
-      };
-    }
-    return undefined;
+    return this.charge_for('analysis_request')?.tokens;
   }
 
   /** camelCase alias for {@link UsageBlock.analysis_tokens}. */
