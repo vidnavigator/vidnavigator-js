@@ -5,7 +5,7 @@ export type UsageServiceType =
   | 'standard_request'
   | 'residential_request'
   | 'transcription_hour'
-  // Hours of TikTok LIVE transcribed in real time (quantity in hours).
+  // Hours of TikTok and YouTube LIVE transcribed in real time (quantity in hours).
   | 'live_transcription_hour'
   // Hours of video watched: `watch`, and `include_scenes` (quantity in hours).
   | 'watch_hour'
@@ -59,10 +59,6 @@ export interface UsageBlockJSON {
   /** Credits left on the account (monthly + purchased) after this request's charges. Absent on plans without a credit limit. */
   credits_remaining_after?: number;
   waived?: { credits_saved: number };
-  /** Legacy flat token fields. Some /extract/* responses may still echo these. */
-  prompt_tokens?: number;
-  completion_tokens?: number;
-  total_tokens?: number;
 }
 
 /**
@@ -70,8 +66,7 @@ export interface UsageBlockJSON {
  * Lists every meter charged during the request plus the credits actually deducted.
  *
  * LLM token counts live nested inside the `analysis_request` charge; use the
- * {@link UsageBlock.analysis_tokens} accessor to read them (it falls back to the
- * legacy flat token fields when present).
+ * {@link UsageBlock.analysis_tokens} accessor to read them.
  */
 export class UsageBlock {
   charges: UsageCharge[];
@@ -82,19 +77,12 @@ export class UsageBlock {
    */
   credits_remaining_after?: number;
   waived?: { credits_saved: number };
-  /** Legacy flat token fields, only present on some /extract/* responses. */
-  prompt_tokens?: number;
-  completion_tokens?: number;
-  total_tokens?: number;
 
   constructor(data: UsageBlockJSON) {
     this.charges = (data.charges ?? []).map(UsageCharge.fromJSON);
     this.total_credits = data.total_credits;
     this.credits_remaining_after = data.credits_remaining_after;
     this.waived = data.waived;
-    this.prompt_tokens = data.prompt_tokens;
-    this.completion_tokens = data.completion_tokens;
-    this.total_tokens = data.total_tokens;
   }
 
   /** Return the consolidated charge entry for a given meter, if present. */
@@ -107,25 +95,9 @@ export class UsageBlock {
     return this.charge_for(service_type);
   }
 
-  /**
-   * LLM token tally for this request. Reads the `tokens` object from the
-   * `analysis_request` charge, falling back to legacy flat token fields.
-   */
+  /** LLM token tally for this request: the `tokens` object of the `analysis_request` charge. */
   get analysis_tokens(): UsageTokens | undefined {
-    const analysis = this.charge_for('analysis_request');
-    if (analysis?.tokens) return analysis.tokens;
-    if (
-      this.prompt_tokens !== undefined ||
-      this.completion_tokens !== undefined ||
-      this.total_tokens !== undefined
-    ) {
-      return {
-        prompt_tokens: this.prompt_tokens,
-        completion_tokens: this.completion_tokens,
-        total_tokens: this.total_tokens,
-      };
-    }
-    return undefined;
+    return this.charge_for('analysis_request')?.tokens;
   }
 
   /** camelCase alias for {@link UsageBlock.analysis_tokens}. */
@@ -269,7 +241,7 @@ export interface UsageDataJSON {
     transcription_hour?: ActivityCountJSON;
     /** Hours of video watched by `watch` and by `include_scenes` (`unit: 'hours'`). */
     watch_hour?: ActivityCountJSON;
-    /** Hours of TikTok LIVE transcribed in real time (`unit: 'hours'`). */
+    /** Hours of TikTok and YouTube LIVE transcribed in real time (`unit: 'hours'`). */
     live_transcription_hour?: ActivityCountJSON;
     /**
      * Frames analyzed (`unit: 'frames'`): the former unit of `watch`, replaced by `watch_hour`.
@@ -317,7 +289,7 @@ export class UsageData {
     transcriptionHour?: ActivityCount;
     /** Hours of video watched by `watch` and by `include_scenes`. */
     watchHour?: ActivityCount;
-    /** Hours of TikTok LIVE transcribed in real time. */
+    /** Hours of TikTok and YouTube LIVE transcribed in real time. */
     liveTranscriptionHour?: ActivityCount;
     /**
      * Frames analyzed: the former unit of `watch`, replaced by `watchHour`.

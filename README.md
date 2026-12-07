@@ -80,6 +80,16 @@ try {
 } finally {
   await vn.stopTikTokLiveTranscription(session.id);
 }
+
+// A YouTube live the same way: by video_id, url or channel (its live now)
+const live = await vn.startYouTubeLiveTranscription({ channel: '@ATNNewsLtd' });
+try {
+  for await (const event of vn.streamYouTubeLiveTranscriptionEvents({ session_id: live.session.id })) {
+    if (event.event === 'final') console.log(event.data.start, event.data.text);
+  }
+} finally {
+  await vn.stopYouTubeLiveTranscription(live.session.id);
+}
 ```
 
 For full SDK documentation, see [`vidnavigator/README.md`](./vidnavigator/README.md). What each call costs and the limits that apply are in the [API documentation](https://docs.vidnavigator.com).

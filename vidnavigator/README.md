@@ -15,7 +15,7 @@ The official JavaScript/TypeScript SDK for the [VidNavigator Developer API](http
 - **Scenes in extraction and tweet analysis** — with `include_scenes`, an extraction reads what the video shows as well as what it says, for online videos and for uploaded files, and a tweet analysis reads what the post's videos show.
 - **Async TikTok profile scraping, keyword search and LIVE search** — collect public TikTok videos, or LIVE rooms with their stream URLs, in the background, then read results via cursor pagination or a signed `download_url`, optionally notified by webhook.
 - **TikTok LIVE room** — check one room or streamer right away, with its latest comments, pinned comment and top viewers.
-- **TikTok LIVE transcription in real time**: what is said in a LIVE room, sentence by sentence as it is said, over one event stream, by polling or by webhook.
+- **TikTok and YouTube LIVE transcription in real time**: what is said in a TikTok LIVE room or a YouTube live, sentence by sentence as it is said, over one event stream, by polling or by webhook.
 - **Instagram carousel support** — select a specific video by index, or transcribe every video in a carousel post with one call.
 - **Structured data extraction** — say in plain words what to extract (`what_to_extract`), or define a JSON Schema, and receive typed fields from what a video or a file says and shows, with the moments each value comes from (`evidence`).
 - **YouTube search and AI search** — YouTube's own search results with filters and pagination, or, with `analyze: true`, videos analysed and ranked against your query; file search with AI ranking/reranking and rich result metadata.
@@ -95,7 +95,7 @@ const vn = new VidNavigatorClient({
 
 ### Upgrading to 4.0
 
-`searchYouTube()` now returns YouTube's own search results, without AI, unless you pass `analyze: true`. Code that used it for the AI search adds `analyze: true`, and keeps the same options and the same result. 4.0 also removes what 3.x marked deprecated: `searchVideos()` (use `searchYouTube()` with `analyze: true`), `getYouTubeTranscript()` (use `getTranscript()`), `detail` on watch, `error_message` on TikTok tasks (use `error.message`), `statement_query` on `TweetStatement` and the legacy `getUsage()` counters. [What's new in 4.0.0](#whats-new-in-400) lists each one with its replacement.
+`searchYouTube()` now returns YouTube's own search results, without AI, unless you pass `analyze: true`. Code that used it for the AI search adds `analyze: true`, and keeps the same options and the same result. 4.0 also removes what 3.x marked deprecated: `searchVideos()` (use `searchYouTube()` with `analyze: true`), `getYouTubeTranscript()` (use `getTranscript()`), `analyzeFileScenes()` (use `watchFile()`), `ExtractionTokenUsage` (the `usage` of an extraction is a `UsageBlock`), `detail` on watch, `error_message` on TikTok tasks (use `error.message`), `statement_query` on `TweetStatement` and the legacy `getUsage()` counters. [What's new in 4.0.0](#whats-new-in-400) lists each one with its replacement. 4.0 also adds [YouTube LIVE transcription](#10d-youtube-live-transcription-in-real-time).
 
 ### Upgrading to 3.0
 
@@ -619,13 +619,14 @@ try {
 - A `final` sentence is delivered once, typically one to two seconds after it was said, and never changes. It has its number in the session (`seq`, from 1, without gaps), its `start` and `end` in seconds from the start of the session, its `text`, its `language` and a `timestamp` (a `Date`). The language is detected sentence by sentence, so a LIVE can mix languages; pass `language` when you know it. With `include_speakers`, `speaker` is a label (`'A'`, `'B'`, ...) that tells the voices apart; it does not identify people.
 - The session runs until the LIVE ends, you stop it, or `max_duration_minutes` is reached: `end_reason` says which. One session per room: starting a room your organization already transcribes returns the running session.
 - Three ways to read the sentences, which can be combined: the event stream above, polling with `vn.getTikTokLiveTranscription(session.id, { after_seq })` (pass `pagination.next_after_seq` of an answer as the next `after_seq`), or a `webhook_url` given at the start.
-- One stream carries every session of your organization. With `session_id` it keeps one, and the loop finishes by itself after that session's `ended` event. The stream has no time limit: when the connection drops, the SDK connects again and resumes after the last event received, so no final sentence is lost. Leave the loop with `break`, or abort a `signal`, to close the connection. Closing the connection does not stop the session: stop it with `stopTikTokLiveTranscription()`; a session nobody follows any more stops by itself after a short time (`end_reason: 'no_reader'`).
+- One stream carries every TikTok session of your organization (the YouTube ones have their own). With `session_id` it keeps one, and the loop finishes by itself after that session's `ended` event. The stream has no time limit: when the connection drops, the SDK connects again and resumes after the last event received, so no final sentence is lost. Leave the loop with `break`, or abort a `signal`, to close the connection. Closing the connection does not stop the session: stop it with `stopTikTokLiveTranscription()`; a session nobody follows any more stops by itself after a short time (`end_reason: 'no_reader'`).
 - Without `after`, the stream starts with the events to come (for a session that is already over: with its `ended` event, so the loop finishes at once). Pass `after: 0` to also receive what is still kept from before; pass the `id` of the last event you handled to resume after it.
 - The webhook of a session receives `tiktok_live_transcribe.segments` (the final sentences since the previous delivery) and `tiktok_live_transcribe.ended`, signed like every webhook: `constructWebhookEvent<TikTokLiveTranscriptionWebhookEvent>(rawBody, signature, secret)`. The account-wide default webhook is not used: give `webhook_url` at the start.
 - `vn.listTikTokLiveTranscriptions()` lists the sessions in progress, and the ended ones too with `{ status: 'all' }`.
-- Errors at the start: `LiveEndedError` (the LIVE is not on air), `NotFoundError` (`error_code` `'live_not_found'`), `AccessDeniedError` (the plan does not include LIVE transcription), `TooManyActiveSessionsError` (your organization's own limit of rooms at once is reached) and `SystemOverloadError` (the service cannot take one more room right now: nothing was started, retry after `retry_after_seconds`).
+- Errors at the start: `LiveEndedError` (the LIVE is not on air), `NotFoundError` (`error_code` `'live_not_found'`), `AccessDeniedError` (the plan does not include LIVE transcription), `TooManyActiveSessionsError` (your organization's own limit of LIVEs at once, TikTok and YouTube together, is reached) and `SystemOverloadError` (the service cannot take one more room right now: nothing was started, retry after `retry_after_seconds`).
 - The event stream needs Node.js 18 or later (it reads with the global `fetch`), or a `fetch` passed in the client configuration.
 - Limits, how long a session stays readable and what LIVE transcription costs: see the [documentation](https://docs.vidnavigator.com).
+- A YouTube live is transcribed the same way: see [YouTube LIVE transcription](#10d-youtube-live-transcription-in-real-time).
 
 ### 7. Instagram carousel posts (multiple videos)
 
@@ -1018,6 +1019,35 @@ if (live.next_cursor) {
 - `type`, `length`, `upload_date` and `include_shorts` do not apply to live broadcasts: the API refuses them with `BadRequestError`. A cursor works only with the method that gave it: a `searchYouTube` / `listYouTubeSearch` cursor passed to `listYouTubeLive`, or the other way round, throws `BadRequestError` (`'invalid_cursor'`).
 - Needs `query` or `cursor`, like `listYouTubeSearch`; errors are the same.
 
+### 10d. YouTube LIVE transcription in real time
+
+`vn.startYouTubeLiveTranscription()` transcribes what is said in a YouTube live, as it is said. Name the live by `video_id`, `url` or `channel`, exactly one (the SDK throws before sending anything otherwise); a `channel` (`@handle`, channel URL or `UC...` ID) means the live it broadcasts now. The video must be live now. The rest works as for [TikTok LIVE transcription](#6d-tiktok-live-transcription-in-real-time): the same options, sessions, sentences, event stream, polling and webhook, and one limit of LIVEs at once for TikTok and YouTube together.
+
+```ts
+// A live found with listYouTubeLive(), or a channel's live now
+const { session } = await vn.startYouTubeLiveTranscription({
+  channel: '@ATNNewsLtd', // or video_id: 'n6IyJ5RNt9I', or url: 'https://www.youtube.com/watch?v=n6IyJ5RNt9I'
+  language: 'en',         // optional: detected sentence by sentence when left out
+});
+console.log(session.room.title, session.room.url, session.room.author?.nickname); // the live video and its channel
+
+try {
+  for await (const event of vn.streamYouTubeLiveTranscriptionEvents({ session_id: session.id })) {
+    if (event.event === 'final') console.log(event.data.start.toFixed(1), event.data.text);
+    else if (event.event === 'ended') console.log('over:', event.data.end_reason ?? event.data.error?.code);
+  }
+} finally {
+  await vn.stopYouTubeLiveTranscription(session.id); // changes nothing when the session is already over
+}
+```
+
+- `session` is a `YouTubeLiveTranscriptionSession` (`session.platform` is `'youtube'`). Its `room` is the live video: `id` the video ID, `url` its watch URL, `title`; `room.author` is the channel: `unique_id` its ID (`UC...`), `nickname` its name.
+- YouTube sends a live's sound in pieces of a few seconds: a `final` sentence typically arrives five to ten seconds after it was said. The sentences are `LiveTranscriptSegment`s, with the same fields as on TikTok.
+- `vn.getYouTubeLiveTranscription(session.id, { after_seq })`, `vn.listYouTubeLiveTranscriptions()` and `vn.stopYouTubeLiveTranscription(session.id)` work like their TikTok counterparts. Each platform has its own calls: a TikTok session is not found by the YouTube ones (`NotFoundError`, `'session_not_found'`), and the other way round.
+- `vn.streamYouTubeLiveTranscriptionEvents()` carries the YouTube sessions of your organization only, and every event says `platform`. Event ids are shared with TikTok, so a stream can skip some numbers; resuming after the last id received still loses nothing.
+- The webhook of a YouTube session receives `youtube_live_transcribe.segments` and `youtube_live_transcribe.ended`, with `platform: 'youtube'` in `data`: `constructWebhookEvent<YouTubeLiveTranscriptionWebhookEvent>(rawBody, signature, secret)`.
+- Errors at the start: `NotFoundError` (`'live_not_found'`: no such video, a private one, or a channel that does not exist or is not live now), `LiveEndedError` (the video is not live now: ended, not started yet, or not a live), `ServerError` (`'live_unavailable'`, 502: YouTube did not serve the live or its sound; a live for members only or restricted by age cannot be transcribed), `BadRequestError` (`'invalid_video_id'`, `'invalid_url'`, `'invalid_channel'`, or an option that is not valid: `'invalid_language'`, `'invalid_max_duration_minutes'`, `'invalid_include_partials'`, `'invalid_include_speakers'`), and the same `AccessDeniedError`, `TooManyActiveSessionsError` and `SystemOverloadError` as on TikTok.
+
 ### 11. Organize files with namespaces
 
 ```ts
@@ -1053,7 +1083,7 @@ console.log(`Channels indexed: ${usage.channelsIndexed.used} / ${usage.channelsI
 console.log(`Period ends: ${usage.billingPeriod.end?.toISOString() ?? 'no subscription period'}`);
 ```
 
-`usage.usage` has one counter per meter: `standardRequest`, `residentialRequest`, `searchRequest`, `analysisRequest`, `sceneAnalysisHour`, `transcriptionHour`, `watchHour`, `liveTranscriptionHour` (hours of TikTok LIVE transcribed in real time) and `frameAnalysis`. `frameAnalysis` (unit `'frames'`) counts the scenes charged in the former unit, before `watchHour`. `usagePeriod` and `billingPeriod` have `start` and `end` as `Date`s, or `undefined` when the account has no subscription period.
+`usage.usage` has one counter per meter: `standardRequest`, `residentialRequest`, `searchRequest`, `analysisRequest`, `sceneAnalysisHour`, `transcriptionHour`, `watchHour`, `liveTranscriptionHour` (hours of TikTok and YouTube LIVE transcribed in real time) and `frameAnalysis`. `frameAnalysis` (unit `'frames'`) counts the scenes charged in the former unit, before `watchHour`. `usagePeriod` and `billingPeriod` have `start` and `end` as `Date`s, or `undefined` when the account has no subscription period.
 
 ### Per-call usage
 
@@ -1133,7 +1163,7 @@ Results: `transcribe` → same shape as `transcribeVideo()`; `watch` → `WatchR
 | `verifyWebhookSignature(rawBody, signatureHeader, secret, options?)` | Same check, returning `true` / `false` |
 | `WEBHOOK_HEADERS` | Header names: `signature`, `delivery`, `event`, `taskId` |
 
-`options`: `toleranceSeconds` (default `300`, `0` turns the check off). Event types: `transcribe.*`, `watch.*`, `extract_video.*`, `tweet_statement.*`, `tiktok_profile.*`, `tiktok_search.*`, `tiktok_live_search.*`, each with `.completed` or `.failed`. The webhook of a LIVE transcription session has two events of its own, `tiktok_live_transcribe.segments` and `tiktok_live_transcribe.ended`, typed `TikTokLiveTranscriptionWebhookEvent`: pass it as the type argument, `constructWebhookEvent<TikTokLiveTranscriptionWebhookEvent>(...)`.
+`options`: `toleranceSeconds` (default `300`, `0` turns the check off). Event types: `transcribe.*`, `watch.*`, `extract_video.*`, `tweet_statement.*`, `tiktok_profile.*`, `tiktok_search.*`, `tiktok_live_search.*`, each with `.completed` or `.failed`. The webhook of a LIVE transcription session has two events of its own, `tiktok_live_transcribe.segments` and `tiktok_live_transcribe.ended`, typed `TikTokLiveTranscriptionWebhookEvent`: pass it as the type argument, `constructWebhookEvent<TikTokLiveTranscriptionWebhookEvent>(...)`. A YouTube session's are `youtube_live_transcribe.segments` and `youtube_live_transcribe.ended`, typed `YouTubeLiveTranscriptionWebhookEvent`; `LiveTranscriptionWebhookEvent` is either platform's.
 
 ### TikTok
 
@@ -1150,12 +1180,24 @@ Results: `transcribe` → same shape as `transcribeVideo()`; `watch` → `WatchR
 | `getTikTokLiveSearch(task_id, query?)` | Poll LIVE search status and retrieve a page of rooms. Options: `cursor`, `limit`, `include_usage` |
 | `getTikTokLiveRoom(payload)` | One LIVE room right away, by `room_id`, `username` or `url`. Options: `include_comments`, `comments_limit`, `include_stream_urls`, `include_usage` |
 | `startTikTokLiveTranscription(payload)` | Start transcribing a LIVE room in real time, by `room_id`, `username` or `url`. Options: `language`, `max_duration_minutes`, `include_partials`, `include_speakers`, `webhook_url`. Returns `{ session, events_url, check_status_url }`; the running session when the room is already transcribed |
-| `streamTikTokLiveTranscriptionEvents(options?)` | The events of your sessions as they happen, for `for await`: `started`, `final`, `partial`, `ended`. Options: `session_id`, `after`, `reconnect`, `signal` |
+| `streamTikTokLiveTranscriptionEvents(options?)` | The events of your TikTok sessions as they happen, for `for await`: `started`, `final`, `partial`, `ended`. Options: `session_id`, `after`, `reconnect`, `signal` |
 | `getTikTokLiveTranscription(session_id, query?)` | A session and a page of its final sentences. Options: `after_seq`, `limit`. Returns `{ session, segments, partial, pagination }` |
-| `listTikTokLiveTranscriptions(query?)` | The sessions in progress, or all of them with `status: 'all'`. Returns `{ sessions }` |
+| `listTikTokLiveTranscriptions(query?)` | The TikTok sessions in progress, or all of them with `status: 'all'`. Returns `{ sessions }` |
 | `stopTikTokLiveTranscription(session_id)` | Stop a session. Returns `{ session }` |
 
 Completed profile tasks include `videos`; completed search tasks include `results`. Both include `pagination`, optional `stats`, and an optional short-lived `download_url` for retrieving the whole result as JSON. Failed tasks include `error` (`{ error, message, http_status }`). Datetime filters use `after_datetime` and `before_datetime`, each accepting either `YYYY-MM-DD` or full ISO datetime strings with timezone; TikTok `published_at` values are parsed into JavaScript `Date` objects, and numeric counters such as `views` and `likes` are normalized to integers.
+
+### YouTube LIVE transcription
+
+| Method | Description |
+|--------|-------------|
+| `startYouTubeLiveTranscription(payload)` | Start transcribing a YouTube live in real time, by `video_id`, `url` or `channel` (its live now), exactly one. Options: `language`, `max_duration_minutes`, `include_partials`, `include_speakers`, `webhook_url`. Returns `{ session, events_url, check_status_url }` with a `YouTubeLiveTranscriptionSession`; the running session when the live is already transcribed |
+| `streamYouTubeLiveTranscriptionEvents(options?)` | The events of your YouTube sessions as they happen, for `for await`: `started`, `final`, `partial`, `ended`. Options: `session_id`, `after`, `reconnect`, `signal` |
+| `getYouTubeLiveTranscription(session_id, query?)` | A session and a page of its final sentences. Options: `after_seq`, `limit`. Returns `{ session, segments, partial, pagination }` |
+| `listYouTubeLiveTranscriptions(query?)` | The YouTube sessions in progress, or all of them with `status: 'all'`. Returns `{ sessions }` |
+| `stopYouTubeLiveTranscription(session_id)` | Stop a session. Returns `{ session }` |
+
+See [YouTube LIVE transcription in real time](#10d-youtube-live-transcription-in-real-time).
 
 ### Files
 
@@ -1272,10 +1314,10 @@ try {
 | `StorageQuotaExceededError` | 402 | The storage of the plan is full (`storage_quota_exceeded`, on upload). A `PaymentRequiredError`, from 3.0.2 |
 | `RateLimitExceededError` | 429 | Too many requests (`rate_limit_exceeded`): see the [rate limits](https://docs.vidnavigator.com/api-reference/rate-limiting) |
 | `TooManyActiveJobsError` | 429 | A job could not start: too many of your jobs are already running (`too_many_active_jobs`). Extends `RateLimitExceededError` |
-| `TooManyActiveSessionsError` | 429 | A LIVE transcription could not start: your organization's limit of rooms transcribed at once is reached (`too_many_active_sessions`). Not a `RateLimitExceededError`: stop a session or wait for one to end |
-| `LiveEndedError` | 409 | A LIVE transcription could not start: the LIVE is not on air (`live_ended`) |
+| `TooManyActiveSessionsError` | 429 | A LIVE transcription could not start: your organization's limit of LIVEs transcribed at once, TikTok and YouTube together, is reached (`too_many_active_sessions`). Not a `RateLimitExceededError`: stop a session or wait for one to end |
+| `LiveEndedError` | 409 | A LIVE transcription could not start: the LIVE is not on air, or the YouTube video is not live now (`live_ended`) |
 | `GeoRestrictedError` | 451 | Content unavailable in your region |
-| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a YouTube list call (`youtube_unavailable`, 502): retry later |
+| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a YouTube list call (`youtube_unavailable`, 502), or did not serve a live or its sound (`live_unavailable`, 502): retry later |
 | `SystemOverloadError` | 503 | Temporary overload (has `retry_after_seconds`) |
 | `TaskTimeoutError` | - | Waiting for a job took longer than `timeoutMs`. Has `task_id`; the job keeps running, so `resume(task_id)` it |
 | `WebhookSignatureError` | - | `constructWebhookEvent()` got a missing, invalid, or expired signature |
@@ -1300,7 +1342,6 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `UsageData` | Account-level usage from `getUsage()`: credits info, per-service activity counts, storage metrics, subscription details |
 | `UsageBlock` | Per-call usage returned when `include_usage: true`: `charges[]`, `total_credits`, `credits_remaining_after`, `waived`, plus `charge_for(service_type)` and `analysis_tokens` accessors |
 | `UsageCharge` | A single consolidated meter charge: `service_type`, `quantity`, `credits`, `waived`, `credits_saved`, and (on `analysis_request`) `tokens` |
-| `ExtractionTokenUsage` | Legacy flat token usage (`prompt_tokens`, `completion_tokens`, `total_tokens`) — extraction now returns a `UsageBlock`; prefer `usage.analysis_tokens` |
 | `CarouselInfo` | Carousel summary: total items, video/image count, transcribed count, total duration |
 | `CarouselVideoResult` | Per-video result in a carousel: index, status, video info, transcript |
 | `Job` | Handle returned by `.submit()` / `.resume()`: `task_id`, `status()`, `refresh()`, `result()`, `wait()` |
@@ -1317,8 +1358,11 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `TikTokLiveSearchTask` | TikTok LIVE search task with status, rooms, pagination, `download_url`, `error`, `webhook`; billing follows `stats.results_count` and `stats.pages_fetched` |
 | `TikTokLiveRoom` | A LIVE room: author, `stats.viewers`, `hashtags`, `category`, `game_tags`, `started_at` as a `Date`, and `stream_urls` (FLV / HLS by quality, audio only) |
 | `TikTokLiveRoomDetail` | A `TikTokLiveRoom` from `getTikTokLiveRoom`: `status` / `isLive`, `ended_at`, `stats.new_followers`, `author.bio`, `share_url`, `chat_enabled`, `subscribers_only`, `products` |
-| `TikTokLiveTranscriptionSession` | A real-time transcription session on a LIVE room: `id`, `status` / `isActive`, `end_reason`, `error`, `room` (its `id` is a string), `duration_seconds`, `segments_count`, `stop_requested`, dates as `Date` |
-| `TikTokLiveTranscriptSegment` | A final sentence of a LIVE transcription: `seq`, `start`, `end`, `text`, `language`, `speaker`, `timestamp` as a `Date` |
+| `LiveTranscriptionSession` | A real-time transcription session on a LIVE, TikTok or YouTube: `id`, `platform` (`'tiktok'` or `'youtube'`), `status` / `isActive`, `end_reason`, `error`, `room`, `duration_seconds`, `segments_count`, `stop_requested`, dates as `Date`. The calls return the class of their platform, below |
+| `TikTokLiveTranscriptionSession` | A `LiveTranscriptionSession` on a TikTok LIVE room: `room.id` is the room ID (a string), `room.author` the streamer |
+| `YouTubeLiveTranscriptionSession` | A `LiveTranscriptionSession` on a YouTube live: `room.id` is the video ID, `room.url` its watch URL, `room.author` the channel (`unique_id` its ID, `nickname` its name) |
+| `LiveTranscriptSegment` | A final sentence of a LIVE transcription: `seq`, `start`, `end`, `text`, `language`, `speaker`, `timestamp` as a `Date`. The sentences of a YouTube session |
+| `TikTokLiveTranscriptSegment` | A `LiveTranscriptSegment` of a TikTok session |
 | `TweetStatement` | Structured X/Twitter claim analysis, topics, entities, tone, intent, and source text; with `include_scenes`, `frames_analyzed` and `scenes_error` |
 
 ## What's new in 4.0.0
@@ -1339,6 +1383,13 @@ const ranked = await vn.searchYouTube({ query: 'how to deploy a Node.js app', fo
 - **Checked before anything is sent:** a parameter of the other search (one that is neither `undefined` nor `null`, so `use_enhanced_search: false` counts) throws `VidNavigatorError`, with one message naming every such parameter and the `analyze` they need, e.g. `'start_year, duration need analyze: true (the AI search)'` or `'cursor needs analyze: false (the search without AI)'`. `use_enhanced_search`, `start_year`, `end_year`, `duration` and `focus: 'recency'` / `'brevity'` need `analyze: true`; `upload_date`, `include_shorts`, `type`, `length`, `features`, `country` and `cursor` work without AI only. `analyze: true` without `query` throws as well.
 - **Unchanged:** `listYouTubeSearch()`, `listYouTubeLive()` and `listYouTubeChannelVideos()`.
 
+**New: YouTube LIVE transcription in real time.** [`startYouTubeLiveTranscription()`](#10d-youtube-live-transcription-in-real-time) transcribes a YouTube live, named by `video_id`, `url` or `channel` (its live now), exactly one. `streamYouTubeLiveTranscriptionEvents()`, `getYouTubeLiveTranscription()`, `listYouTubeLiveTranscriptions()` and `stopYouTubeLiveTranscription()` work like their TikTok counterparts, on `/v1/youtube/live/transcribe`.
+
+- **Shared with TikTok, under the API's names:** `LiveTranscriptionSession` (the class of each platform's sessions: `TikTokLiveTranscriptionSession`, `YouTubeLiveTranscriptionSession`), `LiveTranscriptSegment`, `LiveTranscriptionEvent`, `LiveTranscriptionStreamOptions`, `LiveTranscriptionWebhookEvent`. New types `YouTubeLiveTranscriptionRequest`, `YouTubeLiveTranscriptionStartResult`, `YouTubeLiveTranscriptionResult` and `YouTubeLiveTranscriptionWebhookEvent`; new helpers `youtubeLiveTranscriptionResultFromJSON()` and `youtubeLiveTranscriptionEventFromJSON()`.
+- **`platform` everywhere:** every session (`session.platform`), every event of a stream (`event.platform`) and every LIVE webhook event (`data.platform`) says `'tiktok'` or `'youtube'`. Each platform's stream carries its own sessions; event ids are shared by both, so a stream can skip some numbers.
+- **YouTube webhook events:** `youtube_live_transcribe.segments` and `youtube_live_transcribe.ended`.
+- **TikTok LIVE transcription is unchanged:** the same methods, types and answers. `TikTokLiveTranscriptionSession` and `TikTokLiveTranscriptSegment` now extend `LiveTranscriptionSession` and `LiveTranscriptSegment`, and the limit of LIVEs at once (`TooManyActiveSessionsError`) counts TikTok and YouTube together.
+
 **Removed:** everything 3.x marked deprecated, so 4.0 starts clean. There are no deprecation warnings left.
 
 | Removed in 4.0 | Use instead |
@@ -1349,6 +1400,10 @@ const ranked = await vn.searchYouTube({ query: 'how to deploy a Node.js app', fo
 | `error_message` on `TikTokProfileTask`, `TikTokSearchTask` and `TikTokLiveSearchTask` | `error.message`, next to `error.error` (the code) and `error.http_status` |
 | `statement_query` on `TweetStatement` | Nothing: it was never part of the API and was always `undefined` |
 | `usage.videoTranscripts`, `youtubeTranscripts`, `videoSearches`, `videoAnalyses`, `videoSceneAnalyses` and `videoUploads` in `getUsage()` | The counters the API sends: `standardRequest`, `residentialRequest`, `searchRequest`, `analysisRequest`, `sceneAnalysisHour`, `transcriptionHour`, `watchHour`, `liveTranscriptionHour`, `frameAnalysis` |
+| `analyzeFileScenes(file_id)` and its answer type `AnalyzeFileScenesResult` | `watchFile(file_id)`, typed `WatchFileResult`: the same call and the same answer |
+| `ExtractionTokenUsage` and `ExtractionTokenUsageJSON`, the former token count of an extraction | `UsageBlock` (`UsageBlockJSON`): the `usage` of an extraction, with its token counts in `usage.analysis_tokens` (`analysisTokens`). `ExtractionResponseJSON.usage` is a `UsageBlockJSON` |
+| `prompt_tokens`, `completion_tokens` and `total_tokens` directly on the `UsageBlock` | `usage.analysis_tokens` (`analysisTokens`): the same counts, read from the `analysis_request` charge. The API no longer sent the flat copies |
+| The 402 code `limit_exceeded` thrown as `InsufficientCreditsError` | Nothing: the API sends `insufficient_credits` since November 2026 (another 402 still throws `PaymentRequiredError`) |
 
 ## What's new in 3.7.0
 
@@ -1383,7 +1438,7 @@ const ranked = await vn.searchYouTube({ query: 'how to deploy a Node.js app', fo
 ## What's new in 3.3.0
 
 - **Extraction from an online video uses the API's new paths:** `POST /v1/extract/async` and `GET /v1/extract/{task_id}` (formerly `/v1/extract/video/async` and `/v1/extract/video/{task_id}`), and a job's `check_status_url` reads `/v1/extract/{task_id}`. `vn.extractVideo()`, `extractVideoData()`, the `extract_video` job type and its webhook events are unchanged.
-- **`watchFile(file_id)`** starts the scene analysis of an uploaded file with `POST /v1/watch/file` and `{ file_id }` in the body (formerly `POST /v1/file/{file_id}/scenes`). Same answer, `{ file_id, scenes_status, message }`, typed `WatchFileResult`, and the same errors. `analyzeFileScenes()` remains as an alias of `watchFile()`.
+- **`watchFile(file_id)`** starts the scene analysis of an uploaded file with `POST /v1/watch/file` and `{ file_id }` in the body (formerly `POST /v1/file/{file_id}/scenes`). Same answer, `{ file_id, scenes_status, message }`, typed `WatchFileResult`, and the same errors. `analyzeFileScenes()` remained as an alias of `watchFile()` until 4.0.0.
 
 ## What's new in 3.2.0
 
@@ -1393,7 +1448,7 @@ const ranked = await vn.searchYouTube({ query: 'how to deploy a Node.js app', fo
 
 ## What's new in 3.1.0
 
-- **The API's code for "not enough credits" is now `insufficient_credits`** (it was `limit_exceeded`). Both codes throw `InsufficientCreditsError`, a `PaymentRequiredError`; `error_code` carries the code the API sent.
+- **The API's code for "not enough credits" is now `insufficient_credits`** (it was `limit_exceeded`). Both codes threw `InsufficientCreditsError`, a `PaymentRequiredError`, until 4.0.0, which reads `insufficient_credits` only; `error_code` carries the code the API sent.
 - **The same error classes as the Python SDK** (3.1.0): `PaymentRequiredError`, `InsufficientCreditsError`, `StorageQuotaExceededError`, `RateLimitExceededError`, `TooManyActiveJobsError`, `TaskTimeoutError`.
 
 ## What's new in 3.0.2
@@ -1431,7 +1486,7 @@ const { data, evidence } = await vn.extractVideoData({
 
 An extraction result has no transcript: get it with `getTranscript()`, or next to the scenes with `vn.watch()`.
 
-- **Removed:** `analyzeVideo()`, `analyzeFile()`, `vn.analyze()` with `vn.analyze.submit()` and `vn.analyze.resume()`, the `analyze_video.completed` / `analyze_video.failed` webhook events and the `analyze_video` job type, and the types that only they used: `AnalysisResult`, `AnalysisResultJSON`, `KeySubject`, `QueryAnswer`, `AnalyzeVideoPayload`, `AnalyzeFilePayload`, `AnalyzeVideoInput`, `AnalyzeVideoResult`, `AnalyzeFileResult`, `AnalyzeVideoAsyncJob`, `AnalyzeVideoJob`. `analyzeFileScenes()`, which starts the scene analysis of an uploaded file, stays.
+- **Removed:** `analyzeVideo()`, `analyzeFile()`, `vn.analyze()` with `vn.analyze.submit()` and `vn.analyze.resume()`, the `analyze_video.completed` / `analyze_video.failed` webhook events and the `analyze_video` job type, and the types that only they used: `AnalysisResult`, `AnalysisResultJSON`, `KeySubject`, `QueryAnswer`, `AnalyzeVideoPayload`, `AnalyzeFilePayload`, `AnalyzeVideoInput`, `AnalyzeVideoResult`, `AnalyzeFileResult`, `AnalyzeVideoAsyncJob`, `AnalyzeVideoJob`. `analyzeFileScenes()`, which starts the scene analysis of an uploaded file, stayed (now `watchFile()`).
 - **Scenes in tweet analysis:** `include_scenes: true` on `vn.tweetStatement()`, `vn.tweetStatement.submit()` and `getTweetStatement()` also reads what the post's video and the quoted post's video show. The `TweetStatement` then has `frames_analyzed`, and `scenes_error` when a video's picture could not be read.
 
 ## What's new in 2.7.0
@@ -1453,7 +1508,7 @@ for (const moment of evidence?.people ?? []) console.log(moment.in, moment.start
 
 - **Scenes in analysis and extraction:** `include_scenes: true` on `analyzeVideo()`, `analyzeFile()`, `extractVideo()` / `extractVideoData()` and `extractFileData()` makes the analysis or the extraction from what the video shows as well as what it says. Analysis results gain `scenes` and `frames_analyzed`, extraction results gain `frames_analyzed`; `scenes_error` and `transcript_error` say when one of the two could not be had.
 - **Video analysis as a background job:** `vn.analyze()` runs the analysis of `analyzeVideo()` as a background job, for long videos with `include_scenes`, with `vn.analyze.submit()`, `vn.analyze.resume(task_id)` and the `analyze_video.completed` / `analyze_video.failed` webhook events. `analyzeVideo()` itself still makes a direct call. (Analysis was removed in 3.0.0.)
-- **Scenes of an uploaded file:** [`uploadFile({ include_scenes: true })`](#8b-scenes-of-an-uploaded-file) analyzes the scenes of a video file at the upload, and `analyzeFileScenes(file_id)` does it for a file already uploaded. `file_info` gains `scenes_status`, `frames_analyzed` and `scenes_error`, and `getFile()` returns the `scenes` once they are there.
+- **Scenes of an uploaded file:** [`uploadFile({ include_scenes: true })`](#8b-scenes-of-an-uploaded-file) analyzes the scenes of a video file at the upload, and `analyzeFileScenes(file_id)` (now `watchFile`) does it for a file already uploaded. `file_info` gains `scenes_status`, `frames_analyzed` and `scenes_error`, and `getFile()` returns the `scenes` once they are there.
 - **`ScenesNotAvailableError`** (HTTP 409): thrown by `analyzeFile()` and `extractFileData()` when `include_scenes` is asked on a file that has no scenes to read. Its `scenes_status` says where their analysis stands.
 
 ## What's new in 2.4.0

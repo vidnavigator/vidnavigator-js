@@ -1,4 +1,5 @@
 import { FileInfoJSON } from './FileInfo';
+import { UsageBlockJSON } from './Usage';
 import { VideoInfoJSON } from './VideoInfo';
 import { ScenesError, WatchTranscriptError } from './Watch';
 
@@ -31,12 +32,6 @@ export interface ExtractionSchema {
   [keyword: string]: unknown;
 }
 
-export interface ExtractionTokenUsageJSON {
-  prompt_tokens?: number;
-  completion_tokens?: number;
-  total_tokens?: number;
-}
-
 /**
  * A moment an extracted value was taken from. `in` is `'speech'` (said in the video), `'picture'`
  * (shown or written on screen) or `'post'` (the post's own text: title, channel, description;
@@ -64,21 +59,6 @@ export interface ExtractionResponseJSON {
   schema?: ExtractionSchema;
   /** Where each value of `data` comes from. */
   evidence?: ExtractionEvidence;
-  usage?: ExtractionTokenUsageJSON;
-}
-
-export class ExtractionTokenUsage {
-  prompt_tokens?: number;
-  completion_tokens?: number;
-  total_tokens?: number;
-
-  constructor(data: ExtractionTokenUsageJSON) {
-    this.prompt_tokens = data.prompt_tokens;
-    this.completion_tokens = data.completion_tokens;
-    this.total_tokens = data.total_tokens;
-  }
-
-  static fromJSON(json: ExtractionTokenUsageJSON): ExtractionTokenUsage {
-    return new ExtractionTokenUsage(json);
-  }
+  /** With `include_usage`: the charges of the request, the extraction's token counts on the `analysis_request` charge. */
+  usage?: UsageBlockJSON;
 }

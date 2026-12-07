@@ -20,8 +20,8 @@ import {
   TooManyActiveSessionsError,
 } from './errors';
 
-/** The codes of a 402 for "not enough credits"; `limit_exceeded` is the API's code for it before November 2026. */
-const INSUFFICIENT_CREDITS_CODES = new Set(['insufficient_credits', 'insufficient_credits_video_search', 'limit_exceeded']);
+/** The codes of a 402 for "not enough credits". */
+const INSUFFICIENT_CREDITS_CODES = new Set(['insufficient_credits', 'insufficient_credits_video_search']);
 
 export function parseApiErrorPayload(data: any): {
   errorCode?: string;
@@ -81,7 +81,7 @@ export function buildApiError(status: number, data: any, fallbackMessage?: strin
       if (errorCode === 'too_many_active_jobs') {
         return new TooManyActiveJobsError(message, status, errorCode, errorMessage, details);
       }
-      // A limit of rooms transcribed at once, not a rate limit: waiting alone does not lift it.
+      // A limit of LIVEs transcribed at once, not a rate limit: waiting alone does not lift it.
       if (errorCode === 'too_many_active_sessions') {
         return new TooManyActiveSessionsError(message, status, errorCode, errorMessage, details);
       }

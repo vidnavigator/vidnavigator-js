@@ -46,17 +46,30 @@ import {
   TikTokLiveRoomResult,
   TikTokLiveRoomResultJSON,
   tiktokLiveRoomResultFromJSON,
+  LiveTranscriptionSession,
+  LiveTranscriptionSessionJSON,
+  LiveTranscriptSegment,
+  LiveTranscriptionStartResult,
+  LiveTranscriptionStartResultJSON,
+  LiveTranscriptionResult,
+  LiveTranscriptionResultJSON,
+  LiveTranscriptionStreamOptions,
+  LiveTranscriptionEvent,
   TikTokLiveTranscriptionRequest,
   TikTokLiveTranscriptionSession,
-  TikTokLiveTranscriptionSessionJSON,
+  TikTokLiveTranscriptSegment,
   TikTokLiveTranscriptionStartResult,
-  TikTokLiveTranscriptionStartResultJSON,
   TikTokLiveTranscriptionResult,
-  TikTokLiveTranscriptionResultJSON,
   tiktokLiveTranscriptionResultFromJSON,
   TikTokLiveTranscriptionStreamOptions,
   TikTokLiveTranscriptionEvent,
   tiktokLiveTranscriptionEventFromJSON,
+  YouTubeLiveTranscriptionRequest,
+  YouTubeLiveTranscriptionSession,
+  YouTubeLiveTranscriptionStartResult,
+  YouTubeLiveTranscriptionResult,
+  youtubeLiveTranscriptionResultFromJSON,
+  youtubeLiveTranscriptionEventFromJSON,
   TweetStatement,
   WatchResult,
   WatchResultJSON,
@@ -91,8 +104,9 @@ export type { TaskStatus, PollableTask, PollOptions, JobOperation, SubmitOptions
 export const SDK_VERSION = '4.0.0';
 
 /**
- * A LIVE room usually answers in 1-5 s, up to ~30 s when the API has to open a TikTok page, and two
- * minutes at worst. A shorter configured axios timeout is raised to this for that call only.
+ * A LIVE room, and the start of a LIVE transcription (TikTok or YouTube), usually answer in 1-5 s,
+ * up to ~30 s when the API has to open a TikTok or YouTube page, and two minutes at worst. A
+ * shorter configured axios timeout is raised to this for those calls only.
  */
 const LIVE_ROOM_TIMEOUT_MS = 120_000;
 
@@ -299,9 +313,6 @@ export type WatchFileResult = {
   scenes_status: Extract<FileScenesStatus, 'processing' | 'completed'>;
   message: string;
 };
-
-/** Answer of {@link VidNavigatorClient.analyzeFileScenes}, the former name of {@link WatchFileResult}. */
-export type AnalyzeFileScenesResult = WatchFileResult;
 
 /** Answer of {@link VidNavigatorClient.getFile}. */
 export type GetFileResult = {
@@ -661,15 +672,23 @@ function tweetStatementBody(input: string | TweetStatementInput): Record<string,
 }
 
 /**
+ * A LIVE is named by exactly one of `keys`: throws before anything is sent when none is given (an
+ * empty value counts as none) or when several are.
+ */
+function requireExactlyOne(payload: object | undefined, keys: readonly string[]): void {
+  const given = keys.filter((key) => (payload as Record<string, unknown> | undefined)?.[key]);
+  if (given.length !== 1) {
+    throw new VidNavigatorError(`Pass exactly one of ${keys.slice(0, -1).join(', ')} or ${keys[keys.length - 1]}`);
+  }
+}
+
+/**
  * A LIVE room is named by exactly one of `room_id`, `username` or `url`. Returns the body to send:
  * a `room_id` given as a number is sent as a string, and refused when it is past what a JavaScript
  * number holds (its last digits are already lost).
  */
 function liveRoomBody<T extends { room_id?: string; username?: string; url?: string }>(payload: T): T {
-  const targets = (['room_id', 'username', 'url'] as const).filter((key) => payload?.[key]);
-  if (targets.length !== 1) {
-    throw new VidNavigatorError('Pass exactly one of room_id, username or url');
-  }
+  requireExactlyOne(payload, ['room_id', 'username', 'url']);
   const roomId: unknown = payload.room_id;
   if (typeof roomId !== 'number') return payload;
   if (!Number.isSafeInteger(roomId)) {
@@ -756,6 +775,31 @@ function requireSessionId(session_id: string): string {
   }
   return encodeURIComponent(session_id);
 }
+
+/**
+ * What the TikTok and YouTube LIVE transcription calls do not share: the API path of the platform
+ * and the classes its answers are read into. Everything else is the same call.
+ */
+interface LivePlatform<S extends LiveTranscriptionSession, G extends LiveTranscriptSegment> {
+  path: string;
+  session: (json: LiveTranscriptionSessionJSON) => S;
+  result: (json: LiveTranscriptionResultJSON) => LiveTranscriptionResult<S, G>;
+  event: (event: string, id: number | null, json: unknown) => LiveTranscriptionEvent<G> | undefined;
+}
+
+const TIKTOK_LIVE: LivePlatform<TikTokLiveTranscriptionSession, TikTokLiveTranscriptSegment> = {
+  path: '/tiktok/live/transcribe',
+  session: TikTokLiveTranscriptionSession.fromJSON,
+  result: tiktokLiveTranscriptionResultFromJSON,
+  event: tiktokLiveTranscriptionEventFromJSON,
+};
+
+const YOUTUBE_LIVE: LivePlatform<YouTubeLiveTranscriptionSession, LiveTranscriptSegment> = {
+  path: '/youtube/live/transcribe',
+  session: YouTubeLiveTranscriptionSession.fromJSON,
+  result: youtubeLiveTranscriptionResultFromJSON,
+  event: youtubeLiveTranscriptionEventFromJSON,
+};
 
 /** The body of a watch job: a plain string is the `video_url`. */
 function watchBody(input: string | WatchInput): Record<string, unknown> {
@@ -1246,7 +1290,7 @@ export class VidNavigatorClient {
   }
   //endregion
 
-  //region --- TikTok LIVE transcription ---
+  //region --- LIVE transcription: TikTok and YouTube ---
   /**
    * Start transcribing what is said in a TikTok LIVE room, as it is said
    * (`POST /tiktok/live/transcribe`). Name the room by `room_id`, `username` or `url`, exactly one;
@@ -1263,66 +1307,39 @@ export class VidNavigatorClient {
    *
    * Throws `LiveEndedError` when the LIVE is not on air, `NotFoundError` (`live_not_found`) when
    * there is no such room, `AccessDeniedError` when LIVE transcription is not enabled for your
-   * organization, `TooManyActiveSessionsError` when your plan's number of rooms at once is reached,
-   * and `SystemOverloadError` when the service cannot take one more room right now (nothing was
-   * started: retry after `retry_after_seconds`).
+   * organization, `TooManyActiveSessionsError` when your plan's number of LIVEs at once is reached
+   * (TikTok and YouTube together), and `SystemOverloadError` when the service cannot take one more
+   * room right now (nothing was started: retry after `retry_after_seconds`).
    */
   async startTikTokLiveTranscription(
     payload: TikTokLiveTranscriptionRequest
   ): Promise<TikTokLiveTranscriptionStartResult> {
-    const response = await this.request<ApiSuccessResponse<TikTokLiveTranscriptionStartResultJSON>>(
-      'POST',
-      '/tiktok/live/transcribe',
-      liveRoomBody(payload),
-      undefined,
-      undefined,
-      LIVE_ROOM_TIMEOUT_MS
-    );
-    return {
-      session: TikTokLiveTranscriptionSession.fromJSON(response.data.session),
-      events_url: response.data.events_url,
-      check_status_url: response.data.check_status_url,
-    };
+    return this.startLiveTranscription(TIKTOK_LIVE, liveRoomBody(payload));
   }
 
   /**
-   * The LIVE transcription sessions of your organization, newest first (up to 100): the ones in
-   * progress, or with `status: 'all'` the ended and failed ones too.
+   * The TikTok LIVE transcription sessions of your organization, newest first (up to 100): the
+   * ones in progress, or with `status: 'all'` the ended and failed ones too.
    */
   async listTikTokLiveTranscriptions(query?: {
     status?: 'active' | 'all';
   }): Promise<{ sessions: TikTokLiveTranscriptionSession[] }> {
-    const response = await this.request<ApiSuccessResponse<{ sessions?: TikTokLiveTranscriptionSessionJSON[] }>>(
-      'GET',
-      '/tiktok/live/transcribe',
-      undefined,
-      query?.status !== undefined ? { status: query.status } : undefined
-    );
-    return { sessions: (response.data.sessions ?? []).map(TikTokLiveTranscriptionSession.fromJSON) };
+    return this.listLiveTranscriptions(TIKTOK_LIVE, query);
   }
 
   /**
-   * A session and its final sentences, in order. Read the transcript in pages: pass
+   * A TikTok session and its final sentences, in order. Read the transcript in pages: pass
    * `pagination.next_after_seq` of an answer as `after_seq` of the next call to receive only what
    * was said since. `limit` is 1 to 500, 200 by default.
    *
-   * A session that does not exist in your organization throws `NotFoundError`
-   * (`session_not_found`).
+   * A session that does not exist in your organization, or is not a TikTok one, throws
+   * `NotFoundError` (`session_not_found`).
    */
   async getTikTokLiveTranscription(
     session_id: string,
     query?: { after_seq?: number; limit?: number }
   ): Promise<TikTokLiveTranscriptionResult> {
-    const params: Record<string, number> = {};
-    if (query?.after_seq !== undefined) params.after_seq = query.after_seq;
-    if (query?.limit !== undefined) params.limit = query.limit;
-    const response = await this.request<ApiSuccessResponse<TikTokLiveTranscriptionResultJSON>>(
-      'GET',
-      `/tiktok/live/transcribe/${requireSessionId(session_id)}`,
-      undefined,
-      Object.keys(params).length ? params : undefined
-    );
-    return tiktokLiveTranscriptionResultFromJSON(response.data);
+    return this.getLiveTranscription(TIKTOK_LIVE, session_id, query);
   }
 
   /**
@@ -1332,15 +1349,11 @@ export class VidNavigatorClient {
    * answers its final state.
    */
   async stopTikTokLiveTranscription(session_id: string): Promise<{ session: TikTokLiveTranscriptionSession }> {
-    const response = await this.request<ApiSuccessResponse<{ session: TikTokLiveTranscriptionSessionJSON }>>(
-      'DELETE',
-      `/tiktok/live/transcribe/${requireSessionId(session_id)}`
-    );
-    return { session: TikTokLiveTranscriptionSession.fromJSON(response.data.session) };
+    return this.stopLiveTranscription(TIKTOK_LIVE, session_id);
   }
 
   /**
-   * The events of your organization's LIVE transcription sessions, as they happen
+   * The events of your organization's TikTok LIVE transcription sessions, as they happen
    * (`GET /tiktok/live/transcribe/events`, Server-Sent Events). Read them with `for await`:
    *
    * ```ts
@@ -1354,10 +1367,12 @@ export class VidNavigatorClient {
    * - `partial`: the sentence being said changed (sessions started with `include_partials`).
    * - `ended`: the session is over; `data` has its `status`, `end_reason` and `error`.
    *
-   * One stream carries every session of the organization. With `session_id` it keeps the events
-   * of one, and finishes by itself after that session's `ended` event. Without `after` the stream
-   * starts with the events to come (for a session that is already over: with its `ended` event,
-   * so the loop finishes at once). Pass `after: 0` to also receive what was kept from before.
+   * One stream carries every TikTok session of the organization (the YouTube ones have their own,
+   * {@link VidNavigatorClient.streamYouTubeLiveTranscriptionEvents}). With `session_id` it keeps
+   * the events of one, and finishes by itself after that session's `ended` event. Without `after`
+   * the stream starts with the events to come (for a session that is already over: with its
+   * `ended` event, so the loop finishes at once). Pass `after: 0` to also receive what was kept
+   * from before.
    *
    * The stream has no time limit. When the connection drops, or the server closes it, the SDK
    * connects again and resumes after the last event received, so no final sentence is lost
@@ -1365,9 +1380,163 @@ export class VidNavigatorClient {
    * the connection. A refusal by the API is thrown by the loop: `AuthenticationError`,
    * `AccessDeniedError`, `NotFoundError` (`session_not_found`), `RateLimitExceededError`.
    */
-  async *streamTikTokLiveTranscriptionEvents(
+  streamTikTokLiveTranscriptionEvents(
     options: TikTokLiveTranscriptionStreamOptions = {}
   ): AsyncGenerator<TikTokLiveTranscriptionEvent, void, undefined> {
+    return this.streamLiveTranscriptionEvents(TIKTOK_LIVE, options);
+  }
+
+  /**
+   * Start transcribing what is said in a YouTube live, as it is said
+   * (`POST /youtube/live/transcribe`). Name the live by `video_id`, `url` or `channel` (a
+   * `@handle`, a channel URL or a `UC...` ID: the live it broadcasts now), exactly one; it must be
+   * live now. The SDK throws before sending anything when none or several are given.
+   *
+   * The call answers at once with a session, the same as a TikTok one: its `room` is the live
+   * video (`id` the video ID, `url` its watch URL, `author.unique_id` the channel ID,
+   * `author.nickname` the channel's name). From then on the live is transcribed until it ends,
+   * you stop the session ({@link VidNavigatorClient.stopYouTubeLiveTranscription}) or
+   * `max_duration_minutes` is reached. Read the sentences as they come with
+   * {@link VidNavigatorClient.streamYouTubeLiveTranscriptionEvents}, in pages with
+   * {@link VidNavigatorClient.getYouTubeLiveTranscription}, or have them POSTed to a `webhook_url`.
+   * YouTube sends a live's sound in pieces of a few seconds: a final sentence typically arrives
+   * five to ten seconds after it was said.
+   *
+   * One session per live: when your organization already transcribes this live, the running
+   * session is returned and no second one is started.
+   *
+   * Throws `LiveEndedError` when the video is not live now (ended, not started yet, or not a
+   * live), `NotFoundError` (`live_not_found`) when there is no such video, or the channel does not
+   * exist or is not live now, `ServerError` (`live_unavailable`, 502) when YouTube did not serve
+   * the live or its sound (a live for members only, or restricted by age, cannot be transcribed),
+   * `BadRequestError` (`invalid_video_id`, `invalid_url`, `invalid_channel`, or an option that is
+   * not valid, e.g. `invalid_language`), `AccessDeniedError`,
+   * `TooManyActiveSessionsError` when your plan's number of LIVEs at once is reached (TikTok and
+   * YouTube together), and `SystemOverloadError` when the service cannot take one more live right
+   * now (nothing was started: retry after `retry_after_seconds`).
+   */
+  async startYouTubeLiveTranscription(
+    payload: YouTubeLiveTranscriptionRequest
+  ): Promise<YouTubeLiveTranscriptionStartResult> {
+    requireExactlyOne(payload, ['video_id', 'url', 'channel']);
+    return this.startLiveTranscription(YOUTUBE_LIVE, payload);
+  }
+
+  /**
+   * The YouTube LIVE transcription sessions of your organization, newest first (up to 100): the
+   * ones in progress, or with `status: 'all'` the ended and failed ones too.
+   */
+  async listYouTubeLiveTranscriptions(query?: {
+    status?: 'active' | 'all';
+  }): Promise<{ sessions: YouTubeLiveTranscriptionSession[] }> {
+    return this.listLiveTranscriptions(YOUTUBE_LIVE, query);
+  }
+
+  /**
+   * A YouTube session and its final sentences, in order. Read the transcript in pages: pass
+   * `pagination.next_after_seq` of an answer as `after_seq` of the next call to receive only what
+   * was said since. `limit` is 1 to 500, 200 by default.
+   *
+   * A session that does not exist in your organization, or is not a YouTube one, throws
+   * `NotFoundError` (`session_not_found`).
+   */
+  async getYouTubeLiveTranscription(
+    session_id: string,
+    query?: { after_seq?: number; limit?: number }
+  ): Promise<YouTubeLiveTranscriptionResult> {
+    return this.getLiveTranscription(YOUTUBE_LIVE, session_id, query);
+  }
+
+  /**
+   * Stop transcribing a YouTube live. The session ends within a few seconds (`status` `'ended'`,
+   * `end_reason` `'stopped'`); until then the answer shows `stop_requested: true`. What was
+   * transcribed stays readable. Stopping a session that is already over changes nothing and
+   * answers its final state.
+   */
+  async stopYouTubeLiveTranscription(session_id: string): Promise<{ session: YouTubeLiveTranscriptionSession }> {
+    return this.stopLiveTranscription(YOUTUBE_LIVE, session_id);
+  }
+
+  /**
+   * The events of your organization's YouTube LIVE transcription sessions, as they happen
+   * (`GET /youtube/live/transcribe/events`, Server-Sent Events), for `for await`: the same events
+   * and the same options as {@link VidNavigatorClient.streamTikTokLiveTranscriptionEvents}, with a
+   * `LiveTranscriptSegment` in `final`. One stream carries every YouTube session of the
+   * organization; with `session_id` it keeps one, and finishes by itself after its `ended` event.
+   * It reconnects by itself and resumes after the last event received.
+   */
+  streamYouTubeLiveTranscriptionEvents(
+    options: LiveTranscriptionStreamOptions = {}
+  ): AsyncGenerator<LiveTranscriptionEvent, void, undefined> {
+    return this.streamLiveTranscriptionEvents(YOUTUBE_LIVE, options);
+  }
+
+  // The calls behind both platforms' methods: the same requests on the platform's path.
+
+  private async startLiveTranscription<S extends LiveTranscriptionSession, G extends LiveTranscriptSegment>(
+    live: LivePlatform<S, G>,
+    body: object
+  ): Promise<LiveTranscriptionStartResult<S>> {
+    const response = await this.request<ApiSuccessResponse<LiveTranscriptionStartResultJSON>>(
+      'POST',
+      live.path,
+      body,
+      undefined,
+      undefined,
+      LIVE_ROOM_TIMEOUT_MS
+    );
+    return {
+      session: live.session(response.data.session),
+      events_url: response.data.events_url,
+      check_status_url: response.data.check_status_url,
+    };
+  }
+
+  private async listLiveTranscriptions<S extends LiveTranscriptionSession, G extends LiveTranscriptSegment>(
+    live: LivePlatform<S, G>,
+    query?: { status?: 'active' | 'all' }
+  ): Promise<{ sessions: S[] }> {
+    const response = await this.request<ApiSuccessResponse<{ sessions?: LiveTranscriptionSessionJSON[] }>>(
+      'GET',
+      live.path,
+      undefined,
+      query?.status !== undefined ? { status: query.status } : undefined
+    );
+    return { sessions: (response.data.sessions ?? []).map((session) => live.session(session)) };
+  }
+
+  private async getLiveTranscription<S extends LiveTranscriptionSession, G extends LiveTranscriptSegment>(
+    live: LivePlatform<S, G>,
+    session_id: string,
+    query?: { after_seq?: number; limit?: number }
+  ): Promise<LiveTranscriptionResult<S, G>> {
+    const params: Record<string, number> = {};
+    if (query?.after_seq !== undefined) params.after_seq = query.after_seq;
+    if (query?.limit !== undefined) params.limit = query.limit;
+    const response = await this.request<ApiSuccessResponse<LiveTranscriptionResultJSON>>(
+      'GET',
+      `${live.path}/${requireSessionId(session_id)}`,
+      undefined,
+      Object.keys(params).length ? params : undefined
+    );
+    return live.result(response.data);
+  }
+
+  private async stopLiveTranscription<S extends LiveTranscriptionSession, G extends LiveTranscriptSegment>(
+    live: LivePlatform<S, G>,
+    session_id: string
+  ): Promise<{ session: S }> {
+    const response = await this.request<ApiSuccessResponse<{ session: LiveTranscriptionSessionJSON }>>(
+      'DELETE',
+      `${live.path}/${requireSessionId(session_id)}`
+    );
+    return { session: live.session(response.data.session) };
+  }
+
+  private async *streamLiveTranscriptionEvents<S extends LiveTranscriptionSession, G extends LiveTranscriptSegment>(
+    live: LivePlatform<S, G>,
+    options: LiveTranscriptionStreamOptions
+  ): AsyncGenerator<LiveTranscriptionEvent<G>, void, undefined> {
     const { session_id, after } = options;
     if (after !== undefined && (!Number.isSafeInteger(after) || after < 0)) {
       throw new VidNavigatorError('after must be an event id: an integer, 0 or more');
@@ -1389,7 +1558,7 @@ export class VidNavigatorClient {
       // On a reconnection the last id received goes in the query as well as in `Last-Event-ID`.
       const resumeAfter = lastEventId ?? (after !== undefined ? String(after) : undefined);
       if (resumeAfter !== undefined) query.push(`after=${encodeURIComponent(resumeAfter)}`);
-      return `${base}/tiktok/live/transcribe/events${query.length ? `?${query.join('&')}` : ''}`;
+      return `${base}${live.path}/events${query.length ? `?${query.join('&')}` : ''}`;
     };
 
     const events = streamServerSentEvents({
@@ -1407,7 +1576,7 @@ export class VidNavigatorClient {
         continue;
       }
       const id = sent.id !== null && /^\d+$/.test(sent.id) ? Number(sent.id) : null;
-      const event = tiktokLiveTranscriptionEventFromJSON(sent.event, id, json);
+      const event = live.event(sent.event, id, json);
       if (!event) continue;
       yield event;
       if (session_id && event.event === 'ended' && event.session_id === session_id) return;
@@ -1576,11 +1745,6 @@ export class VidNavigatorClient {
   async watchFile(file_id: string): Promise<WatchFileResult> {
     const response = await this.request<ApiSuccessResponse<WatchFileResult>>('POST', '/watch/file', { file_id });
     return response.data;
-  }
-
-  /** Alias of {@link VidNavigatorClient.watchFile}, kept for existing code: same call, same answer. */
-  async analyzeFileScenes(file_id: string): Promise<AnalyzeFileScenesResult> {
-    return this.watchFile(file_id);
   }
 
   async cancelFileUpload(
