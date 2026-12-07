@@ -3884,7 +3884,7 @@
     "/youtube/search": {
       "post": {
         "summary": "Search YouTube for videos",
-        "description": "Search YouTube for videos, in one of two ways.\n\n**With AI analysis (`analyze=true`, the default):**\n1. Search for relevant videos\n2. AI analysis of video content and transcripts\n3. Intelligent ranking based on query relevance\n4. Structured results with rich metadata\n\n**Without AI (`analyze=false`):** YouTube's own results, as YouTube lists them (`YouTubeListedVideo`): title, length, views, age, channel, and Shorts and live broadcasts flagged. Up to 100 results per call (`max_results`, default 20). `data.next_cursor` gets the next results: send it back as `cursor` with `analyze=false`; it is `null` when YouTube has no more. YouTube may return a video again on a later page. With `analyze=false`, `upload_date` and `include_shorts` filter the results; `start_year`, `end_year`, `duration` and `use_enhanced_search` are refused, and `focus` takes `relevance` or `popularity`.\n\nSet `include_usage=true` to receive the `usage` block, with the request's token counts.\n\n**Partial results:** if credits run out mid-search, the endpoint returns HTTP `402` with `status: \"partial\"`, the videos analyzed so far in `data.results`, and `error_code: \"insufficient_credits_video_search\"`.",
+        "description": "Search YouTube for videos, in one of two ways.\n\n**With AI analysis (`analyze=true`, the default):**\n1. Search for relevant videos\n2. AI analysis of video content and transcripts\n3. Intelligent ranking based on query relevance\n4. Structured results with rich metadata\n\n**Without AI (`analyze=false`):** YouTube's own results, as YouTube lists them (`YouTubeListedVideo`): title, length, views, age, channel, and Shorts and live broadcasts flagged. Up to 100 results per call (`max_results`, default 20). `data.next_cursor` gets the next results: send it back as `cursor` with `analyze=false`; it is `null` when YouTube has no more. YouTube may return a video again on a later page. With `analyze=false`, `upload_date`, `type`, `length`, `features` and `include_shorts` filter the results, and `country` sets the country the search is made from; `start_year`, `end_year`, `duration` and `use_enhanced_search` are refused, and `focus` takes `relevance` or `popularity`.\n\nSet `include_usage=true` to receive the `usage` block, with the request's token counts.\n\n**Partial results:** if credits run out mid-search, the endpoint returns HTTP `402` with `status: \"partial\"`, the videos analyzed so far in `data.results`, and `error_code: \"insufficient_credits_video_search\"`.",
         "operationId": "searchYouTube",
         "tags": [
           "Search"
@@ -3963,6 +3963,196 @@
                   "cursor": {
                     "type": "string",
                     "description": "With `analyze=false`: the `next_cursor` of the previous call, for the next results. The query and filters travel in it."
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "all",
+                      "videos",
+                      "shorts"
+                    ],
+                    "default": "all",
+                    "description": "With `analyze=false`: `videos` leaves Shorts out, `shorts` searches Shorts only. Default `all`, as YouTube mixes them."
+                  },
+                  "length": {
+                    "type": "string",
+                    "enum": [
+                      "short",
+                      "medium",
+                      "long"
+                    ],
+                    "description": "With `analyze=false`: `short` under 3 minutes, `medium` 3 to 20 minutes, `long` over 20 minutes."
+                  },
+                  "features": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "hd",
+                        "4k",
+                        "subtitles",
+                        "creative_commons",
+                        "360",
+                        "vr180",
+                        "3d",
+                        "hdr",
+                        "location",
+                        "purchased"
+                      ]
+                    },
+                    "description": "With `analyze=false`: only videos with all these features: `hd`, `4k`, `subtitles` (subtitles or closed captions), `creative_commons`, `360`, `vr180`, `3d`, `hdr`, `location`, `purchased`.",
+                    "example": [
+                      "hd",
+                      "subtitles"
+                    ]
+                  },
+                  "country": {
+                    "type": "string",
+                    "enum": [
+                      "ae",
+                      "af",
+                      "al",
+                      "am",
+                      "ao",
+                      "ar",
+                      "at",
+                      "au",
+                      "az",
+                      "ba",
+                      "bd",
+                      "be",
+                      "bf",
+                      "bg",
+                      "bh",
+                      "bj",
+                      "bo",
+                      "br",
+                      "bw",
+                      "by",
+                      "ca",
+                      "cd",
+                      "ch",
+                      "ci",
+                      "cl",
+                      "cm",
+                      "co",
+                      "cr",
+                      "cy",
+                      "cz",
+                      "de",
+                      "dk",
+                      "do",
+                      "dz",
+                      "ec",
+                      "ee",
+                      "eg",
+                      "es",
+                      "et",
+                      "fi",
+                      "fj",
+                      "fr",
+                      "gb",
+                      "ge",
+                      "gh",
+                      "gr",
+                      "gt",
+                      "hk",
+                      "hn",
+                      "hr",
+                      "ht",
+                      "hu",
+                      "id",
+                      "ie",
+                      "il",
+                      "in",
+                      "iq",
+                      "is",
+                      "it",
+                      "jm",
+                      "jo",
+                      "jp",
+                      "ke",
+                      "kg",
+                      "kh",
+                      "kr",
+                      "kw",
+                      "kz",
+                      "la",
+                      "lb",
+                      "lk",
+                      "lt",
+                      "lu",
+                      "lv",
+                      "ly",
+                      "ma",
+                      "md",
+                      "me",
+                      "mg",
+                      "mk",
+                      "ml",
+                      "mm",
+                      "mn",
+                      "mt",
+                      "mu",
+                      "mw",
+                      "mx",
+                      "my",
+                      "mz",
+                      "na",
+                      "ne",
+                      "ng",
+                      "ni",
+                      "nl",
+                      "no",
+                      "np",
+                      "nz",
+                      "om",
+                      "pa",
+                      "pe",
+                      "pg",
+                      "ph",
+                      "pk",
+                      "pl",
+                      "pr",
+                      "pt",
+                      "py",
+                      "qa",
+                      "ro",
+                      "rs",
+                      "ru",
+                      "rw",
+                      "sa",
+                      "sd",
+                      "se",
+                      "sg",
+                      "si",
+                      "sk",
+                      "sn",
+                      "so",
+                      "sv",
+                      "tg",
+                      "th",
+                      "tj",
+                      "tn",
+                      "tr",
+                      "tt",
+                      "tw",
+                      "tz",
+                      "ua",
+                      "ug",
+                      "us",
+                      "uy",
+                      "uz",
+                      "ve",
+                      "vn",
+                      "ye",
+                      "za",
+                      "zm",
+                      "zw"
+                    ],
+                    "default": "us",
+                    "description": "With `analyze=false`: country the search is made from (ISO 3166-1 alpha-2): YouTube ranks its results for that country. Default `us`.",
+                    "example": "ca"
                   },
                   "include_usage": {
                     "type": "boolean",
@@ -4291,6 +4481,326 @@
                 }
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "502": {
+            "description": "YouTube did not answer. Retry later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "youtube_unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/youtube/live/search": {
+      "post": {
+        "summary": "Search YouTube broadcasts live now",
+        "description": "YouTube broadcasts that are live now for a keyword, without AI, as YouTube lists them (`YouTubeListedVideo`, with `is_live` and `live_viewers`). Up to 100 per call (`max_results`, default 20). `data.next_cursor` gets the next ones: send it back as `cursor`; it is `null` when YouTube has no more.\n\n`focus` orders them: `relevance` (YouTube's order) or `popularity` (most viewed first). `features` and `country` work as on `/youtube/search`.",
+        "operationId": "searchYouTubeLive",
+        "tags": [
+          "Search"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "description": "Search query. Required, except with `cursor`.",
+                    "example": "breaking news"
+                  },
+                  "max_results": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "default": 20,
+                    "description": "Number of broadcasts to return."
+                  },
+                  "focus": {
+                    "type": "string",
+                    "enum": [
+                      "relevance",
+                      "popularity"
+                    ],
+                    "default": "relevance",
+                    "description": "`relevance`: YouTube's order. `popularity`: most viewed first."
+                  },
+                  "features": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "hd",
+                        "4k",
+                        "subtitles",
+                        "creative_commons",
+                        "360",
+                        "vr180",
+                        "3d",
+                        "hdr",
+                        "location",
+                        "purchased"
+                      ]
+                    },
+                    "description": "Only videos with all these features: `hd`, `4k`, `subtitles` (subtitles or closed captions), `creative_commons`, `360`, `vr180`, `3d`, `hdr`, `location`, `purchased`.",
+                    "example": [
+                      "hd",
+                      "subtitles"
+                    ]
+                  },
+                  "country": {
+                    "type": "string",
+                    "enum": [
+                      "ae",
+                      "af",
+                      "al",
+                      "am",
+                      "ao",
+                      "ar",
+                      "at",
+                      "au",
+                      "az",
+                      "ba",
+                      "bd",
+                      "be",
+                      "bf",
+                      "bg",
+                      "bh",
+                      "bj",
+                      "bo",
+                      "br",
+                      "bw",
+                      "by",
+                      "ca",
+                      "cd",
+                      "ch",
+                      "ci",
+                      "cl",
+                      "cm",
+                      "co",
+                      "cr",
+                      "cy",
+                      "cz",
+                      "de",
+                      "dk",
+                      "do",
+                      "dz",
+                      "ec",
+                      "ee",
+                      "eg",
+                      "es",
+                      "et",
+                      "fi",
+                      "fj",
+                      "fr",
+                      "gb",
+                      "ge",
+                      "gh",
+                      "gr",
+                      "gt",
+                      "hk",
+                      "hn",
+                      "hr",
+                      "ht",
+                      "hu",
+                      "id",
+                      "ie",
+                      "il",
+                      "in",
+                      "iq",
+                      "is",
+                      "it",
+                      "jm",
+                      "jo",
+                      "jp",
+                      "ke",
+                      "kg",
+                      "kh",
+                      "kr",
+                      "kw",
+                      "kz",
+                      "la",
+                      "lb",
+                      "lk",
+                      "lt",
+                      "lu",
+                      "lv",
+                      "ly",
+                      "ma",
+                      "md",
+                      "me",
+                      "mg",
+                      "mk",
+                      "ml",
+                      "mm",
+                      "mn",
+                      "mt",
+                      "mu",
+                      "mw",
+                      "mx",
+                      "my",
+                      "mz",
+                      "na",
+                      "ne",
+                      "ng",
+                      "ni",
+                      "nl",
+                      "no",
+                      "np",
+                      "nz",
+                      "om",
+                      "pa",
+                      "pe",
+                      "pg",
+                      "ph",
+                      "pk",
+                      "pl",
+                      "pr",
+                      "pt",
+                      "py",
+                      "qa",
+                      "ro",
+                      "rs",
+                      "ru",
+                      "rw",
+                      "sa",
+                      "sd",
+                      "se",
+                      "sg",
+                      "si",
+                      "sk",
+                      "sn",
+                      "so",
+                      "sv",
+                      "tg",
+                      "th",
+                      "tj",
+                      "tn",
+                      "tr",
+                      "tt",
+                      "tw",
+                      "tz",
+                      "ua",
+                      "ug",
+                      "us",
+                      "uy",
+                      "uz",
+                      "ve",
+                      "vn",
+                      "ye",
+                      "za",
+                      "zm",
+                      "zw"
+                    ],
+                    "default": "us",
+                    "description": "Country the search is made from (ISO 3166-1 alpha-2): YouTube ranks its results for that country. Default `us`.",
+                    "example": "ca"
+                  },
+                  "cursor": {
+                    "type": "string",
+                    "description": "The `next_cursor` of the previous call, for the next broadcasts. The query and filters travel in it."
+                  },
+                  "include_usage": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, the response includes the `usage` block of this request."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Broadcasts live now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "results": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/YouTubeListedVideo"
+                          }
+                        },
+                        "query": {
+                          "type": "string"
+                        },
+                        "total_found": {
+                          "type": "integer",
+                          "description": "Number of results in this answer."
+                        },
+                        "next_cursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Send it as `cursor` for the next broadcasts; `null` when YouTube has no more."
+                        }
+                      }
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccessDenied"
           },
           "429": {
             "$ref": "#/components/responses/RateLimitExceeded"

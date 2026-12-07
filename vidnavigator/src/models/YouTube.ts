@@ -39,9 +39,9 @@ function copyPresent<T extends object>(target: T, source: object, keys: Readonly
 }
 
 /**
- * A video as YouTube lists it, in search results (`listYouTubeSearch()`) or on a channel's page
- * (`listYouTubeChannelVideos()`): no AI analysis, no transcript. A field YouTube does not show for
- * a video is absent.
+ * A video as YouTube lists it, in search results (`listYouTubeSearch()`, `listYouTubeLive()`) or on
+ * a channel's page (`listYouTubeChannelVideos()`): no AI analysis, no transcript. A field YouTube
+ * does not show for a video is absent.
  */
 export class YouTubeListedVideo {
   /** YouTube video ID. */
@@ -64,7 +64,7 @@ export class YouTubeListedVideo {
   /**
    * When the video was published, as YouTube writes it, in English and relative to now:
    * `'12 minutes ago'`, `'3 days ago'`, `'Streamed 2 hours ago'`. `getTranscript` gives the exact
-   * date of a video.
+   * date of a video. Absent for a broadcast found by `listYouTubeLive()`.
    */
   published_text?: string;
   /** Channel name. Absent for a Short found by a search. */

@@ -69,6 +69,7 @@ const checks = [
   ['searchVideos (deprecated alias)', typeof vn.VidNavigatorClient.prototype.searchVideos === 'function'],
   ['listYouTubeSearch', typeof vn.VidNavigatorClient.prototype.listYouTubeSearch === 'function'],
   ['listYouTubeChannelVideos', typeof vn.VidNavigatorClient.prototype.listYouTubeChannelVideos === 'function'],
+  ['listYouTubeLive', typeof vn.VidNavigatorClient.prototype.listYouTubeLive === 'function'],
   ['YouTubeListedVideo export', typeof vn.YouTubeListedVideo === 'function'],
   ['UsageBlock export', typeof vn.UsageBlock === 'function'],
   ['submitTikTokProfileScrape', typeof vn.VidNavigatorClient.prototype.submitTikTokProfileScrape === 'function'],

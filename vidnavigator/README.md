@@ -943,6 +943,20 @@ if (page.next_cursor) {
   const more = await vn.listYouTubeSearch({ cursor: page.next_cursor, max_results: 50 });
 }
 
+// Shorts only, in HD with subtitles
+const shorts = await vn.listYouTubeSearch({
+  query: 'street food',
+  type: 'shorts',                // 'all' (default, Shorts mixed in) | 'videos' (no Shorts) | 'shorts' (Shorts only)
+  features: ['hd', 'subtitles'], // all must match
+});
+
+// Long videos, searched from Canada: YouTube ranks its results for that country
+const fromCanada = await vn.listYouTubeSearch({
+  query: 'hockey highlights',
+  country: 'ca',  // lowercase two-letter country code, default 'us'
+  length: 'long', // 'short' (under 3 min) | 'medium' (3 to 20 min) | 'long' (over 20 min)
+});
+
 // A channel's latest videos, 100 at a time, until 300 are read
 let channelPage = await vn.listYouTubeChannelVideos({
   channel: '@FRANCE24', // a channel URL, a handle or a channel ID (UC...)
@@ -961,8 +975,37 @@ while (channelPage.next_cursor && videos.length < 300) {
 - `next_cursor` is `null` when there is nothing more. A page can hold fewer videos than `max_results` while `next_cursor` is set, so keep reading while it is. In search results, a video can occasionally come back on a later page.
 - A field YouTube does not show for a video is absent, never `null`: no `duration` for a Short found by a search, a live broadcast or an upcoming one; no `views` for a live or upcoming broadcast, which has `live_viewers` when live. `views`, `subscriber_count` and `video_count` are the numbers YouTube displays: exact below 1,000, rounded above. `published_text` is relative and in English (`'3 days ago'`, `'Streamed 2 hours ago'`); `getTranscript` gives the exact date of a video.
 - `listYouTubeChannelVideos` lists the channel's Videos tab: its Shorts and the recordings of its Live tab are not listed. `channel` takes `https://www.youtube.com/@FRANCE24`, `/channel/UC...`, `/c/...` and `/user/...` URLs, a handle (`@FRANCE24`) or a channel ID.
+- `type`, `length`, `features` and `country` work with `listYouTubeSearch` only (not `searchYouTube`). `type: 'shorts'` with `include_shorts: false` is refused. `country` is the country the search is made from, as a lowercase ISO 3166-1 alpha-2 code (`'ca'`, `'gb'`, `'fr'`, `'jp'`, ...): a code the API does not accept throws `BadRequestError`.
 - Each method needs its `query` / `channel`, or a `cursor`: without one it throws before anything is sent. Only the fields you give are sent; the others take the API's defaults.
-- Errors: `NotFoundError` (`error_code` `'channel_not_found'`) when there is no channel at that address; `BadRequestError` with `'invalid_channel'` (not a channel address: a video URL, free text...) or `'invalid_cursor'` (a cursor from the other method, or altered); `ServerError` with `'youtube_unavailable'` (HTTP 502) when YouTube did not answer: retry later.
+- Errors: `NotFoundError` (`error_code` `'channel_not_found'`) when there is no channel at that address; `BadRequestError` with `'invalid_parameter'` (a value the API does not accept), `'invalid_channel'` (not a channel address: a video URL, free text...) or `'invalid_cursor'` (a cursor from another method, or altered); `ServerError` with `'youtube_unavailable'` (HTTP 502) when YouTube did not answer: retry later.
+
+### 10c. YouTube broadcasts live now
+
+`vn.listYouTubeLive()` returns the YouTube broadcasts that are live now for a query, without AI, as YouTube lists them: the same `YouTubeListedVideo`s and the same answer as `listYouTubeSearch()`, each with `is_live: true` and `live_viewers` (the people watching now).
+
+```ts
+// The most watched live broadcasts about a topic, as seen from the UK
+const live = await vn.listYouTubeLive({
+  query: 'breaking news',
+  focus: 'popularity', // 'relevance' (default, YouTube's order) | 'popularity' (most viewed first)
+  country: 'gb',       // default 'us'
+  features: ['hd'],    // optional, all must match
+  max_results: 50,     // 1 to 100, default 20
+});
+
+for (const broadcast of live.results) {
+  console.log(broadcast.title, broadcast.url, broadcast.live_viewers, broadcast.channel);
+}
+
+// The next broadcasts: the query and the filters travel in the cursor
+if (live.next_cursor) {
+  const more = await vn.listYouTubeLive({ cursor: live.next_cursor });
+}
+```
+
+- A live broadcast has no `duration` and no `published_text`.
+- `type`, `length`, `upload_date` and `include_shorts` do not apply to live broadcasts: the API refuses them with `BadRequestError`. A cursor works only with the method that gave it: a `listYouTubeSearch` cursor passed to `listYouTubeLive`, or the other way round, throws `BadRequestError` (`'invalid_cursor'`).
+- Needs `query` or `cursor`, like `listYouTubeSearch`; errors are the same.
 
 ### 11. Organize files with namespaces
 
@@ -1003,7 +1046,7 @@ console.log(`Period ends: ${usage.billingPeriod.end?.toISOString() ?? 'no subscr
 
 ### Per-call usage
 
-Pass `include_usage: true` to most endpoints (`getTranscript`, `transcribeVideo`, `watchVideo`, `extractVideoData`, `extractFileData`, `searchYouTube`, `listYouTubeSearch`, `listYouTubeChannelVideos`, `searchFiles`) to receive a `usage` block describing exactly what the request cost. For background jobs (`vn.transcribe`, `vn.watch`, `vn.extractVideo`, ...), pass it in the options: `vn.transcribe(url, { include_usage: true })`, `vn.transcribe.submit(url, { include_usage: true })`, or `vn.transcribe.resume(taskId, { include_usage: true })`. The result's `usage` is filled in once the job completes. A failed job has all its charges reverted, so it has no usage.
+Pass `include_usage: true` to most endpoints (`getTranscript`, `transcribeVideo`, `watchVideo`, `extractVideoData`, `extractFileData`, `searchYouTube`, `listYouTubeSearch`, `listYouTubeLive`, `listYouTubeChannelVideos`, `searchFiles`) to receive a `usage` block describing exactly what the request cost. For background jobs (`vn.transcribe`, `vn.watch`, `vn.extractVideo`, ...), pass it in the options: `vn.transcribe(url, { include_usage: true })`, `vn.transcribe.submit(url, { include_usage: true })`, or `vn.transcribe.resume(taskId, { include_usage: true })`. The result's `usage` is filled in once the job completes. A failed job has all its charges reverted, so it has no usage.
 
 The `usage` field is a `UsageBlock`:
 
@@ -1157,6 +1200,7 @@ With `include_scenes: true`, the `TweetStatement` also has `frames_analyzed`, an
 | `searchYouTube(payload)` | Search YouTube videos with AI ranking/reranking |
 | `searchVideos(payload)` | **Deprecated** — forwards to `searchYouTube()` |
 | `listYouTubeSearch(payload)` | YouTube's own search results, without AI (`POST /v1/youtube/search` with `analyze: false`). Returns `{ results, query, total_found, next_cursor, usage? }` |
+| `listYouTubeLive(payload)` | YouTube broadcasts live now for a query, without AI (`POST /v1/youtube/live/search`). Returns `{ results, query, total_found, next_cursor, usage? }`, like `listYouTubeSearch` |
 | `listYouTubeChannelVideos(payload)` | The videos of a YouTube channel, without AI (`POST /v1/youtube/channel`). Returns `{ channel, videos, total_found, next_cursor, usage? }` |
 | `searchFiles(payload)` | Semantic search across uploaded files, with optional `namespace_ids` scope |
 
@@ -1164,11 +1208,13 @@ With `include_scenes: true`, the `TweetStatement` also has `frames_analyzed`, an
 
 Results include `relevance_score`, `transcript_summary`, `people`, `places`, `key_subjects`, `query_answer`, `timestamps`, and `relevant_text`. If credits run out mid-search the API returns a partial result: `searchYouTube` surfaces it as `{ status: 'partial', error_code: 'insufficient_credits_video_search', results, usage? }` instead of throwing.
 
-**`listYouTubeSearch` options:** `query` (required unless `cursor` is given), `max_results` (1 to 100, default 20), `upload_date` (`'hour'` \| `'today'` \| `'week'` \| `'month'` \| `'year'`), `focus` (`'relevance'` (default, YouTube's order) \| `'popularity'` (most viewed first)), `include_shorts` (default `true`), `cursor` (the `next_cursor` of the previous call: the query and the filters travel in it), `include_usage`.
+**`listYouTubeSearch` options:** `query` (required unless `cursor` is given), `max_results` (1 to 100, default 20), `upload_date` (`'hour'` \| `'today'` \| `'week'` \| `'month'` \| `'year'`), `focus` (`'relevance'` (default, YouTube's order) \| `'popularity'` (most viewed first)), `include_shorts` (default `true`), `type` (`'all'` (default, Shorts mixed in) \| `'videos'` (no Shorts) \| `'shorts'` (Shorts only)), `length` (`'short'` (under 3 minutes) \| `'medium'` (3 to 20 minutes) \| `'long'` (over 20 minutes)), `features` (only videos with all of them: `'hd'`, `'4k'`, `'subtitles'`, `'creative_commons'`, `'360'`, `'vr180'`, `'3d'`, `'hdr'`, `'location'`, `'purchased'`), `country` (the country the search is made from, a lowercase two-letter code; default `'us'`), `cursor` (the `next_cursor` of the previous call: the query and the filters travel in it), `include_usage`.
+
+**`listYouTubeLive` options:** `query` (required unless `cursor` is given), `max_results` (1 to 100, default 20), `focus` (`'relevance'` (default, YouTube's order) \| `'popularity'` (most viewed first)), `features` and `country` (as for `listYouTubeSearch`), `cursor` (the `next_cursor` of the previous call), `include_usage`.
 
 **`listYouTubeChannelVideos` options:** `channel` (a channel URL, a handle or a channel ID; required unless `cursor` is given), `sort` (`'latest'` (default) \| `'popular'` \| `'oldest'`), `max_results` (1 to 300, default 30), `cursor` (the `next_cursor` of the previous call: the channel and the sort travel in it), `include_usage`.
 
-Both return `YouTubeListedVideo`s, with `next_cursor` `null` when there is nothing more. See [YouTube search results and a channel's videos](#10b-youtube-search-results-and-a-channels-videos-without-ai).
+All three return `YouTubeListedVideo`s, with `next_cursor` `null` when there is nothing more. See [YouTube search results and a channel's videos](#10b-youtube-search-results-and-a-channels-videos-without-ai) and [YouTube broadcasts live now](#10c-youtube-broadcasts-live-now).
 
 ### System
 
@@ -1235,7 +1281,7 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `Namespace` | Full namespace: id, name, created/updated timestamps |
 | `NamespaceRef` | Lightweight `{ id, name }` reference embedded in file and search responses |
 | `VideoSearchResult` | Extends `VideoInfo` with `relevance_score`, `transcript_summary`, search metadata |
-| `YouTubeListedVideo` | A video as YouTube lists it, from `listYouTubeSearch` and `listYouTubeChannelVideos`: `id`, `url`, `title`, `thumbnail`, `description` (search only), `duration`, `views`, `live_viewers`, `published_text`, `channel`, `channel_id`, `channel_url`, `is_short`, `is_live`, `is_upcoming`. Fields YouTube does not show are absent |
+| `YouTubeListedVideo` | A video as YouTube lists it, from `listYouTubeSearch`, `listYouTubeLive` and `listYouTubeChannelVideos`: `id`, `url`, `title`, `thumbnail`, `description` (search only), `duration`, `views`, `live_viewers`, `published_text`, `channel`, `channel_id`, `channel_url`, `is_short`, `is_live`, `is_upcoming`. Fields YouTube does not show are absent |
 | `YouTubeChannel` | A channel, from `listYouTubeChannelVideos`: `id`, `title`, `handle`, `url`, `thumbnail` (avatar), `subscriber_count`, `video_count` |
 | `FileSearchResult` | Extends `FileInfo` with `relevance_score`, `query_answer`, timestamps, signed URL |
 | `UsageData` | Account-level usage from `getUsage()`: credits info, per-service activity counts, storage metrics, subscription details |
@@ -1261,6 +1307,12 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `TikTokLiveTranscriptionSession` | A real-time transcription session on a LIVE room: `id`, `status` / `isActive`, `end_reason`, `error`, `room` (its `id` is a string), `duration_seconds`, `segments_count`, `stop_requested`, dates as `Date` |
 | `TikTokLiveTranscriptSegment` | A final sentence of a LIVE transcription: `seq`, `start`, `end`, `text`, `language`, `speaker`, `timestamp` as a `Date` |
 | `TweetStatement` | Structured X/Twitter claim analysis, topics, entities, tone, intent, and source text; with `include_scenes`, `frames_analyzed` and `scenes_error` |
+
+## What's new in 3.7.0
+
+- **More filters for YouTube search results:** [`listYouTubeSearch()`](#10b-youtube-search-results-and-a-channels-videos-without-ai) takes `type` (`'all'`, `'videos'` without Shorts, `'shorts'` Shorts only), `length` (`'short'`, `'medium'`, `'long'`), `features` (`'hd'`, `'4k'`, `'subtitles'`, `'creative_commons'`, `'360'`, `'vr180'`, `'3d'`, `'hdr'`, `'location'`, `'purchased'`; all must match) and `country`, the country the search is made from (a lowercase two-letter code, default `'us'`). They travel in the `cursor` like the other filters.
+- **YouTube broadcasts live now:** [`listYouTubeLive()`](#10c-youtube-broadcasts-live-now) lists the YouTube broadcasts live now for a query (`POST /v1/youtube/live/search`), up to 100 per call, in YouTube's order or most viewed first, with `features`, `country` and a `cursor` for the next page. It returns the same `ListYouTubeSearchResult` as `listYouTubeSearch()`, each broadcast with `is_live: true` and `live_viewers`.
+- **New types** `ListYouTubeLivePayload`, `YouTubeSearchType`, `YouTubeLength` and `YouTubeFeature`.
 
 ## What's new in 3.6.0
 

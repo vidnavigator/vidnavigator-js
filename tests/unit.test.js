@@ -773,7 +773,7 @@ const USAGE_DATA_JSON = {
     'startTikTokLiveTranscription', 'listTikTokLiveTranscriptions', 'getTikTokLiveTranscription',
     'stopTikTokLiveTranscription', 'streamTikTokLiveTranscriptionEvents',
     'getTranscript', 'searchYouTube',
-    'listYouTubeSearch', 'listYouTubeChannelVideos',
+    'listYouTubeSearch', 'listYouTubeLive', 'listYouTubeChannelVideos',
     'searchVideos', 'searchFiles',
     'getUsage', 'healthCheck',
   ];
@@ -2829,7 +2829,7 @@ async function runLiveEventStreamTests() {
   assert(sdk.tiktokLiveTranscriptionEventFromJSON('unknown', 7, { session_id: S1 }) === undefined && sdk.tiktokLiveTranscriptionEventFromJSON('final', 7, null) === undefined, 'tiktokLiveTranscriptionEventFromJSON: unknown name or no object gives undefined');
 }
 
-// --- YouTube lists without AI: listYouTubeSearch / listYouTubeChannelVideos ---
+// --- YouTube lists without AI: listYouTubeSearch / listYouTubeLive / listYouTubeChannelVideos ---
 async function runYouTubeListTests() {
   // The timeout is raised to 60 s for these calls only, and never lowered.
   {
@@ -2844,6 +2844,21 @@ async function runYouTubeListTests() {
     real.client.defaults.timeout = 0;
     await real.listYouTubeSearch({ query: 'q' });
     assert(seen[0] === 60000 && seen[1] === 60000 && seen[2] === 300000 && seen[3] === undefined, `YouTube list timeout raised, never lowered (${seen})`);
+  }
+
+  // listYouTubeLive keeps the same 60 s minimum, and never lowers a longer one.
+  {
+    const seen = [];
+    const reply = { status: 'success', data: { results: [], query: 'q', total_found: 0, next_cursor: null } };
+    const real = new sdk.VidNavigatorClient({ apiKey: 'k', axiosConfig: { timeout: 30000 } });
+    real.client.request = async (config) => { seen.push([config.url, config.timeout]); return { data: reply }; };
+    await real.listYouTubeLive({ query: 'q' });
+    real.client.defaults.timeout = 300000;
+    await real.listYouTubeLive({ query: 'q' });
+    real.client.defaults.timeout = 0;
+    await real.listYouTubeLive({ cursor: 'live-c' });
+    assert(seen.every(([url]) => url === '/youtube/live/search'), `listYouTubeLive posts /youtube/live/search (${seen})`);
+    assert(seen[0][1] === 60000 && seen[1][1] === 300000 && seen[2][1] === undefined, `listYouTubeLive timeout raised, never lowered (${seen})`);
   }
 
   const client = new sdk.VidNavigatorClient({ apiKey: 'test-key' });
@@ -2888,6 +2903,18 @@ async function runYouTubeListTests() {
   await client.listYouTubeSearch({ query: 'france news', analyze: true });
   assert(sentBody().analyze === false, 'listYouTubeSearch always sends analyze: false');
 
+  // The 3.7.0 filters travel as given: type, length, features, country.
+  await client.listYouTubeSearch({ query: 'cooking', type: 'shorts', length: 'short', features: ['hd', 'subtitles'], country: 'fr' });
+  assert(JSON.stringify(sentBody()) === JSON.stringify({
+    query: 'cooking', type: 'shorts', length: 'short', features: ['hd', 'subtitles'], country: 'fr', analyze: false,
+  }), `listYouTubeSearch sends type / length / features / country (${JSON.stringify(sentBody())})`);
+  await client.listYouTubeSearch({ query: 'cooking', type: 'videos', length: 'long', features: ['4k', 'creative_commons', '360', 'vr180', '3d', 'hdr', 'location', 'purchased'], upload_date: 'month', focus: 'popularity' });
+  assert(JSON.stringify(sentBody()) === JSON.stringify({
+    query: 'cooking', type: 'videos', length: 'long', features: ['4k', 'creative_commons', '360', 'vr180', '3d', 'hdr', 'location', 'purchased'], upload_date: 'month', focus: 'popularity', analyze: false,
+  }), `listYouTubeSearch sends the filters with the 3.6.0 ones (${JSON.stringify(sentBody())})`);
+  await client.listYouTubeSearch({ query: 'cooking', country: 'ca', type: undefined, length: undefined, features: undefined });
+  assert(JSON.stringify(sentBody()) === JSON.stringify({ query: 'cooking', country: 'ca', analyze: false }), `listYouTubeSearch leaves out the filters not given, no default filled in (${JSON.stringify(sentBody())})`);
+
   // The next page: the cursor alone, and the end of the list.
   http.on('POST /youtube/search', [200, { status: 'success', data: { results: [videoJSON], query: 'france news', total_found: 1, next_cursor: null } }]);
   const page2 = await client.listYouTubeSearch({ cursor: 'c-page-2' });
@@ -2896,6 +2923,48 @@ async function runYouTubeListTests() {
   http.on('POST /youtube/search', [200, { status: 'success', data: { results: [], query: 'nothing', total_found: 0 } }]);
   const empty = await client.listYouTubeSearch({ query: 'nothing' });
   assert(empty.results.length === 0 && empty.next_cursor === null, 'listYouTubeSearch: no results, next_cursor null when the API leaves it out');
+
+  // --- listYouTubeLive: the body, then the parsed answer ---
+  const liveJSON = {
+    id: 'live1', title: 'Live coverage', url: 'https://www.youtube.com/watch?v=live1', description: 'Live now',
+    live_viewers: 5400, channel: 'FRANCE 24', channel_id: 'UCCCPCZNChQdGa9EkATeye4g', channel_url: 'https://www.youtube.com/@FRANCE24',
+    is_short: false, is_live: true, is_upcoming: false,
+  };
+  http.on('POST /youtube/live/search', [200, {
+    status: 'success',
+    data: { results: [liveJSON], query: 'breaking news', total_found: 1, next_cursor: 'live-page-2' },
+    usage,
+  }]);
+  const livePage = await client.listYouTubeLive({
+    query: 'breaking news', max_results: 1, focus: 'popularity', features: ['hd', 'subtitles'], country: 'gb', include_usage: true,
+  });
+  {
+    const call = http.last();
+    assert(call.method === 'POST' && call.url === '/youtube/live/search', 'listYouTubeLive posts /youtube/live/search');
+    assert(JSON.stringify(sentBody()) === JSON.stringify({
+      query: 'breaking news', max_results: 1, focus: 'popularity', features: ['hd', 'subtitles'], country: 'gb', include_usage: true,
+    }), `listYouTubeLive sends every given field (${JSON.stringify(sentBody())})`);
+    assert(!('analyze' in sentBody()), 'listYouTubeLive sends no analyze field');
+  }
+  assert(livePage.results.length === 1 && livePage.results[0] instanceof sdk.YouTubeListedVideo, 'listYouTubeLive parses results as YouTubeListedVideo');
+  {
+    const b = livePage.results[0];
+    assert(b.is_live === true && b.live_viewers === 5400 && b.channel === 'FRANCE 24', 'listYouTubeLive result: is_live, live_viewers, channel');
+    assert(!('duration' in b) && !('published_text' in b) && !('views' in b), 'listYouTubeLive result: no duration, published_text or views');
+  }
+  assert(livePage.query === 'breaking news' && livePage.total_found === 1 && livePage.next_cursor === 'live-page-2', 'listYouTubeLive query / total_found / next_cursor');
+  assert(livePage.usage instanceof sdk.UsageBlock && livePage.usage.credits_remaining_after === 100, 'listYouTubeLive parses usage as UsageBlock');
+
+  // Only the fields given are sent, with no analyze; the next page is the cursor alone.
+  await client.listYouTubeLive({ query: 'breaking news', focus: undefined, country: undefined, features: undefined });
+  assert(JSON.stringify(sentBody()) === JSON.stringify({ query: 'breaking news' }), `listYouTubeLive sends only the given fields (${JSON.stringify(sentBody())})`);
+  http.on('POST /youtube/live/search', [200, { status: 'success', data: { results: [], query: 'breaking news', total_found: 0, next_cursor: null } }]);
+  const liveEnd = await client.listYouTubeLive({ cursor: 'live-page-2' });
+  assert(JSON.stringify(sentBody()) === JSON.stringify({ cursor: 'live-page-2' }), 'listYouTubeLive with a cursor sends the cursor alone');
+  assert(liveEnd.results.length === 0 && liveEnd.next_cursor === null && liveEnd.usage === undefined, 'listYouTubeLive: no results, next_cursor null at the end, no usage when not asked');
+  http.on('POST /youtube/live/search', [200, { status: 'success', data: { query: 'nobody live', total_found: 0 } }]);
+  const liveNone = await client.listYouTubeLive({ query: 'nobody live' });
+  assert(Array.isArray(liveNone.results) && liveNone.results.length === 0 && liveNone.next_cursor === null, 'listYouTubeLive: results and next_cursor default when the API leaves them out');
 
   // --- listYouTubeChannelVideos ---
   http.on('POST /youtube/channel', [200, {
@@ -2926,9 +2995,13 @@ async function runYouTubeListTests() {
 
   // --- Local validation: nothing is sent without query / channel or cursor ---
   const before = http.calls.length;
-  for (const bad of [undefined, {}, { query: '' }, { query: '   ' }, { cursor: '' }, { max_results: 5, focus: 'popularity' }]) {
+  for (const bad of [undefined, {}, { query: '' }, { query: '   ' }, { cursor: '' }, { max_results: 5, focus: 'popularity' }, { type: 'shorts', length: 'short', features: ['hd'], country: 'fr' }]) {
     const err = await client.listYouTubeSearch(bad).catch((e) => e);
     assert(err instanceof sdk.VidNavigatorError && !(err instanceof sdk.BadRequestError) && err.message.includes('query') && err.message.includes('cursor'), `listYouTubeSearch refuses ${JSON.stringify(bad)} locally`);
+  }
+  for (const bad of [undefined, {}, { query: '' }, { query: '   ' }, { cursor: '' }, { query: null, cursor: null }, { focus: 'popularity', features: ['hd'], country: 'gb' }]) {
+    const err = await client.listYouTubeLive(bad).catch((e) => e);
+    assert(err instanceof sdk.VidNavigatorError && !(err instanceof sdk.BadRequestError) && err.message.includes('query') && err.message.includes('cursor'), `listYouTubeLive refuses ${JSON.stringify(bad)} locally`);
   }
   for (const bad of [undefined, {}, { channel: '' }, { cursor: '' }, { sort: 'latest' }]) {
     const err = await client.listYouTubeChannelVideos(bad).catch((e) => e);
@@ -2947,6 +3020,13 @@ async function runYouTubeListTests() {
     ['listYouTubeSearch 400 invalid_parameter', 'POST /youtube/search', () => client.listYouTubeSearch({ query: 'q', focus: 'recency' }), 400, { status: 'error', error: 'invalid_parameter', message: 'focus must be relevance or popularity.' }, sdk.BadRequestError],
     ['listYouTubeSearch 502 youtube_unavailable', 'POST /youtube/search', () => client.listYouTubeSearch({ query: 'q' }), 502, { status: 'error', error: 'youtube_unavailable', message: 'YouTube did not answer. Retry later.' }, sdk.ServerError],
     ['listYouTubeSearch 402 insufficient_credits', 'POST /youtube/search', () => client.listYouTubeSearch({ query: 'q' }), 402, { status: 'error', error: 'insufficient_credits', message: 'Not enough credits.' }, sdk.InsufficientCreditsError],
+    ['listYouTubeSearch 400 unknown country', 'POST /youtube/search', () => client.listYouTubeSearch({ query: 'q', country: 'zz' }), 400, { status: 'error', error: 'invalid_parameter', message: 'country is not a supported country code.' }, sdk.BadRequestError],
+    ['listYouTubeSearch 400 shorts without shorts', 'POST /youtube/search', () => client.listYouTubeSearch({ query: 'q', type: 'shorts', include_shorts: false }), 400, { status: 'error', error: 'invalid_parameter', message: 'type shorts cannot be used with include_shorts false.' }, sdk.BadRequestError],
+    ['listYouTubeSearch 400 live cursor', 'POST /youtube/search', () => client.listYouTubeSearch({ cursor: 'live-page-2' }), 400, { status: 'error', error: 'invalid_cursor', message: 'This cursor does not belong to this endpoint.' }, sdk.BadRequestError],
+    ['listYouTubeLive 400 invalid_cursor', 'POST /youtube/live/search', () => client.listYouTubeLive({ cursor: 'c-page-2' }), 400, { status: 'error', error: 'invalid_cursor', message: 'This cursor does not belong to this endpoint.' }, sdk.BadRequestError],
+    ['listYouTubeLive 400 invalid_parameter', 'POST /youtube/live/search', () => client.listYouTubeLive({ query: 'q', type: 'shorts' }), 400, { status: 'error', error: 'invalid_parameter', message: 'type does not apply to live search.' }, sdk.BadRequestError],
+    ['listYouTubeLive 502 youtube_unavailable', 'POST /youtube/live/search', () => client.listYouTubeLive({ query: 'q' }), 502, { status: 'error', error: 'youtube_unavailable', message: 'YouTube did not answer. Retry later.' }, sdk.ServerError],
+    ['listYouTubeLive 402 insufficient_credits', 'POST /youtube/live/search', () => client.listYouTubeLive({ query: 'q' }), 402, { status: 'error', error: 'insufficient_credits', message: 'Not enough credits.' }, sdk.InsufficientCreditsError],
   ];
   for (const [label, key, call, status, data, Cls] of cases) {
     http.on(key, [status, data]);
