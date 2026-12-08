@@ -15,6 +15,7 @@ The official JavaScript/TypeScript SDK for the [VidNavigator Developer API](http
 - **Scenes in extraction and tweet analysis** — with `include_scenes`, an extraction reads what the video shows as well as what it says, for online videos and for uploaded files, and a tweet analysis reads what the post's videos show.
 - **Async TikTok profile scraping, keyword search and LIVE search** — collect public TikTok videos, or LIVE rooms with their stream URLs, in the background, then read results via cursor pagination or a signed `download_url`, optionally notified by webhook.
 - **TikTok LIVE room** — check one room or streamer right away, with its latest comments, pinned comment and top viewers.
+- **YouTube live info** — check one YouTube live or channel right away: live, scheduled or ended, its viewers and likes, and the latest messages of its chat.
 - **TikTok and YouTube LIVE transcription in real time**: what is said in a TikTok LIVE room or a YouTube live, sentence by sentence as it is said, over one event stream, by polling or by webhook.
 - **Instagram carousel support** — select a specific video by index, or transcribe every video in a carousel post with one call.
 - **Structured data extraction** — say in plain words what to extract (`what_to_extract`), or define a JSON Schema, and receive typed fields from what a video or a file says and shows, with the moments each value comes from (`evidence`).
@@ -587,7 +588,7 @@ if (room.isLive) {
 - The room (`TikTokLiveRoomDetail`) has the LIVE search room fields plus `status` (`'live'` / `'ended'`, also `room.isLive`), `ended_at`, `stats.new_followers`, `author.bio`, `author.following`, `share_url`, `chat_enabled`, `subscribers_only`, `age_restricted` and `products` (items on sale). It has no likes, comment count or share count: LIVE search returns those.
 - `include_comments: true` adds `comments` (newest first, up to `comments_limit`, max 50; TikTok keeps only about the last 50 of a LIVE), `pinned_comment`, `intro` and `top_viewers`. An ended room has no comments.
 - A room or account that does not exist throws `NotFoundError` (`error_code` `'live_not_found'`). The call usually takes a few seconds; a shorter `axiosConfig.timeout` is raised to two minutes for it.
-- Billing: 1 `residential_request` per room, 2 with `include_comments` (1 when the room has ended). Not billed when the room is not found.
+- Billing: 1 `residential_request` per room, with or without `include_comments`. Not billed when the room is not found.
 
 ### 6d. TikTok LIVE transcription in real time
 
@@ -1048,6 +1049,31 @@ try {
 - The webhook of a YouTube session receives `youtube_live_transcribe.segments` and `youtube_live_transcribe.ended`, with `platform: 'youtube'` in `data`: `constructWebhookEvent<YouTubeLiveTranscriptionWebhookEvent>(rawBody, signature, secret)`.
 - Errors at the start: `NotFoundError` (`'live_not_found'`: no such video, a private one, or a channel that does not exist or is not live now), `LiveEndedError` (the video is not live now: ended, not started yet, or not a live), `ServerError` (`'live_unavailable'`, 502: YouTube did not serve the live or its sound; a live for members only or restricted by age cannot be transcribed), `BadRequestError` (`'invalid_video_id'`, `'invalid_url'`, `'invalid_channel'`, or an option that is not valid: `'invalid_language'`, `'invalid_max_duration_minutes'`, `'invalid_include_partials'`, `'invalid_include_speakers'`), and the same `AccessDeniedError`, `TooManyActiveSessionsError` and `SystemOverloadError` as on TikTok.
 
+### 10e. One YouTube live and its chat (sync)
+
+`vn.getYouTubeLiveInfo()` returns one YouTube live right away, no job: by `video_id`, `url` or `channel` (exactly one; the SDK throws before sending anything otherwise). A `channel` (`@handle`, channel URL or `UC...` ID) gives the live it broadcasts now, or the one it has scheduled. Use it to check whether a channel is live and how many people watch it, to follow a broadcast found by `listYouTubeLive()`, or to read the latest messages of its chat:
+
+```ts
+const { live, comments, pinned_comment } = await vn.getYouTubeLiveInfo({
+  channel: '@newschannel', // or video_id: 'Ab3dEf6hIj0', or url: 'https://www.youtube.com/watch?v=Ab3dEf6hIj0'
+  include_comments: true,  // optional: the latest chat messages and the pinned message
+  comments_limit: 20,      // 1 to 100, default 100
+});
+
+console.log(live.status, live.title, live.viewers, live.likes, live.date_text); // 'live' 'LIVE: Evening news' 3189 405 'Started streaming 8 hours ago'
+console.log(live.channel, live.channel_subscribers, live.channel_verified);      // 'News Channel' 12200000 true
+for (const comment of comments ?? []) {
+  console.log(comment.created_at, comment.author, comment.type, comment.amount, comment.text);
+}
+if (pinned_comment) console.log('pinned:', pinned_comment.text);
+```
+
+- `live` is a `YouTubeLive`, as its watch page shows it: `id`, `url`, `title`, `description` (in full), `thumbnail`, `status` (`'live'`, `'upcoming'` or `'ended'`) and `is_live`, `viewers` (watching now, only while it is on air), `views` (once it has ended), `likes` (`null` when the channel hides them), `date_text` (YouTube's own line, in English: `'Started streaming 5 hours ago'`, `'Scheduled for Dec 10, 2026'`, `'Streamed live on Dec 7, 2026'`; the exact start time is not given), `channel`, `channel_id`, `channel_url`, `channel_subscribers` (rounded as YouTube displays it), `channel_verified` and `chat_enabled`. What YouTube does not show is `null`.
+- `include_comments: true` adds `comments`, newest first (`YouTubeLiveComment`: `id`, `author`, `author_channel_id`, `text`, `created_at` as a `Date`, `type`, `amount`, `badges`), and `pinned_comment` (`{ author, text }` or `null`). YouTube keeps only about the last 70 messages available here: earlier ones cannot be retrieved. `type` is `'text'`, `'super_chat'`, `'super_sticker'` or `'membership'`; `amount` is what a Super Chat or Super Sticker paid, with its currency (`'$5.00'`); `badges` lists `'owner'`, `'moderator'`, `'member'` and `'verified'`. A live that has ended, or whose chat is off, has no comments (`[]`). Without `include_comments`, both fields are absent.
+- Errors: `NotFoundError` (`'live_not_found'`: a video that does not exist, is private or was never a live, a premiere included, or a channel that does not exist or has no live), `BadRequestError` (`'invalid_video_id'`, `'invalid_url'`, `'invalid_channel'`, or a `comments_limit` outside 1-100), `ServerError` (`'youtube_unavailable'`, 502: YouTube did not answer, retry later).
+- It usually answers in 1-2 s; a shorter configured axios timeout is raised to 60 s for this call only.
+- Billing: 1 `residential_request` per call, with or without `include_comments`. Not billed when there is no such live, nor when YouTube does not answer.
+
 ### 11. Organize files with namespaces
 
 ```ts
@@ -1253,6 +1279,7 @@ With `include_scenes: true`, the `TweetStatement` also has `frames_analyzed`, an
 | `listYouTubeSearch(payload)` | YouTube's own search results, without AI (`POST /v1/youtube/search` with `analyze: false`): the same as `searchYouTube` without `analyze`. Returns `{ results, query, total_found, next_cursor, usage? }` |
 | `listYouTubeLive(payload)` | YouTube broadcasts live now for a query, without AI (`POST /v1/youtube/live/search`). Returns `{ results, query, total_found, next_cursor, usage? }`, like `listYouTubeSearch` |
 | `listYouTubeChannelVideos(payload)` | The videos of a YouTube channel, without AI (`POST /v1/youtube/channel`). Returns `{ channel, videos, total_found, next_cursor, usage? }` |
+| `getYouTubeLiveInfo(payload)` | One YouTube live right away (`POST /v1/youtube/live/info`), by `video_id`, `url` or `channel`. Options: `include_comments`, `comments_limit`, `include_usage`. Returns `{ live, comments?, pinned_comment?, usage? }`. See [One YouTube live and its chat](#10e-one-youtube-live-and-its-chat-sync) |
 | `searchFiles(payload)` | Semantic search across uploaded files, with optional `namespace_ids` scope |
 
 **`searchYouTube` options without AI (the default):** `analyze` (`false` or left out), and the `listYouTubeSearch` options below.
@@ -1309,7 +1336,7 @@ try {
 | `PaymentRequiredError` | 402 | Any 402. Its two subclasses, `InsufficientCreditsError` and `StorageQuotaExceededError`, say which one |
 | `InsufficientCreditsError` | 402 | Not enough credits (`insufficient_credits`), at job submit or while a job runs. Extends `PaymentRequiredError` |
 | `AccessDeniedError` | 403 | Insufficient permissions |
-| `NotFoundError` | 404 | Resource does not exist, a job's `task_id` is unknown or expired (`task_not_found`), or there is no YouTube channel at that address (`channel_not_found`) |
+| `NotFoundError` | 404 | Resource does not exist, a job's `task_id` is unknown or expired (`task_not_found`), or there is no YouTube channel at that address (`channel_not_found`), or no such YouTube live or TikTok LIVE room (`live_not_found`) |
 | `ScenesNotAvailableError` | 409 | `include_scenes` was asked on an uploaded file that has no scenes to read (`scenes_not_available`). Has `scenes_status` (`'none'`, `'processing'` or `'failed'`) and, when failed, `scenes_error` |
 | `StorageQuotaExceededError` | 402 | The storage of the plan is full (`storage_quota_exceeded`, on upload). A `PaymentRequiredError`, from 3.0.2 |
 | `RateLimitExceededError` | 429 | Too many requests (`rate_limit_exceeded`): see the [rate limits](https://docs.vidnavigator.com/api-reference/rate-limiting) |
@@ -1317,7 +1344,7 @@ try {
 | `TooManyActiveSessionsError` | 429 | A LIVE transcription could not start: your organization's limit of LIVEs transcribed at once, TikTok and YouTube together, is reached (`too_many_active_sessions`). Not a `RateLimitExceededError`: stop a session or wait for one to end |
 | `LiveEndedError` | 409 | A LIVE transcription could not start: the LIVE is not on air, or the YouTube video is not live now (`live_ended`) |
 | `GeoRestrictedError` | 451 | Content unavailable in your region |
-| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a YouTube list call (`youtube_unavailable`, 502), or did not serve a live or its sound (`live_unavailable`, 502): retry later |
+| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a YouTube list or `getYouTubeLiveInfo` call (`youtube_unavailable`, 502), or did not serve a live or its sound (`live_unavailable`, 502): retry later |
 | `SystemOverloadError` | 503 | Temporary overload (has `retry_after_seconds`) |
 | `TaskTimeoutError` | - | Waiting for a job took longer than `timeoutMs`. Has `task_id`; the job keeps running, so `resume(task_id)` it |
 | `WebhookSignatureError` | - | `constructWebhookEvent()` got a missing, invalid, or expired signature |
@@ -1338,6 +1365,8 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `VideoSearchResult` | A result of the AI search (`searchYouTube` with `analyze: true`): extends `VideoInfo` with `relevance_score`, `transcript_summary`, search metadata |
 | `YouTubeListedVideo` | A video as YouTube lists it, from `searchYouTube` (without AI), `listYouTubeSearch`, `listYouTubeLive` and `listYouTubeChannelVideos`: `id`, `url`, `title`, `thumbnail`, `description` (search only), `duration`, `views`, `live_viewers`, `published_text`, `channel`, `channel_id`, `channel_url`, `is_short`, `is_live`, `is_upcoming`. Fields YouTube does not show are absent |
 | `YouTubeChannel` | A channel, from `listYouTubeChannelVideos`: `id`, `title`, `handle`, `url`, `thumbnail` (avatar), `subscriber_count`, `video_count` |
+| `YouTubeLive` | A live, from `getYouTubeLiveInfo`: `id`, `url`, `title`, `description`, `thumbnail`, `status` (`'live'`, `'upcoming'`, `'ended'`), `is_live`, `viewers`, `views`, `likes`, `date_text`, `channel`, `channel_id`, `channel_url`, `channel_subscribers`, `channel_verified`, `chat_enabled`. Fields YouTube does not show are `null` |
+| `YouTubeLiveComment` | A message of a live's chat, from `getYouTubeLiveInfo` with `include_comments`: `id`, `author`, `author_channel_id`, `text`, `created_at` as a `Date`, `type` (`'text'`, `'super_chat'`, `'super_sticker'`, `'membership'`), `amount`, `badges` |
 | `FileSearchResult` | Extends `FileInfo` with `relevance_score`, `query_answer`, timestamps, signed URL |
 | `UsageData` | Account-level usage from `getUsage()`: credits info, per-service activity counts, storage metrics, subscription details |
 | `UsageBlock` | Per-call usage returned when `include_usage: true`: `charges[]`, `total_credits`, `credits_remaining_after`, `waived`, plus `charge_for(service_type)` and `analysis_tokens` accessors |
@@ -1364,6 +1393,14 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `LiveTranscriptSegment` | A final sentence of a LIVE transcription: `seq`, `start`, `end`, `text`, `language`, `speaker`, `timestamp` as a `Date`. The sentences of a YouTube session |
 | `TikTokLiveTranscriptSegment` | A `LiveTranscriptSegment` of a TikTok session |
 | `TweetStatement` | Structured X/Twitter claim analysis, topics, entities, tone, intent, and source text; with `include_scenes`, `frames_analyzed` and `scenes_error` |
+
+## What's new in 4.1.0
+
+*2026-12-08*
+
+- **[One YouTube live and its chat](#10e-one-youtube-live-and-its-chat-sync):** `getYouTubeLiveInfo({ video_id | url | channel, include_comments?, comments_limit?, include_usage? })` returns one YouTube live right away: live, scheduled or ended, its viewers, likes, date line, description and channel; with `include_comments: true`, the latest messages of its chat (Super Chats and Super Stickers with their amount) and the pinned message. Exactly one of `video_id`, `url` or `channel`, checked before anything is sent. New types: `YouTubeLive`, `YouTubeLiveComment`, `YouTubeLivePinnedComment`, `YouTubeLiveInfoRequest`, `YouTubeLiveInfoResult`. 1 `residential_request` per call, with or without the comments.
+- **[TikTok LIVE room](#6c-tiktok-live-room-sync):** `getTikTokLiveRoom({ ..., include_comments: true })` now costs 1 `residential_request`, as without the comments (it was 2). The method does not change.
+- `openapi.json` copied from the API.
 
 ## What's new in 4.0.0
 

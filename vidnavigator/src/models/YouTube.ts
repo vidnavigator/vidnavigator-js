@@ -1,3 +1,5 @@
+import { UsageBlock } from './Usage';
+
 // --- YouTube lists without AI: search results and a channel's videos ---
 
 export interface YouTubeListedVideoJSON {
@@ -126,4 +128,212 @@ export class YouTubeChannel {
   static fromJSON(json: YouTubeChannelJSON): YouTubeChannel {
     return new YouTubeChannel(json);
   }
+}
+
+// --- One YouTube live: getYouTubeLiveInfo() ---
+
+/** Exactly one of `video_id`, `url` or `channel`. */
+export interface YouTubeLiveInfoRequest {
+  /** The ID of a YouTube live, e.g. the `id` of a `listYouTubeLive()` result. */
+  video_id?: string;
+  /**
+   * The live's URL (`https://www.youtube.com/watch?v=<id>`, `https://youtu.be/<id>`,
+   * `https://www.youtube.com/live/<id>`), or a channel URL (`https://www.youtube.com/@handle`,
+   * `https://www.youtube.com/@handle/live`, `https://www.youtube.com/channel/UC...`): its live.
+   */
+  url?: string;
+  /**
+   * A YouTube channel, by `@handle`, channel URL or channel ID (`UC...`): the live it broadcasts
+   * now, or the one it has scheduled.
+   */
+  channel?: string;
+  /**
+   * Also return the latest chat messages (newest first) and the pinned message. The call costs the
+   * same with or without them. Default `false`.
+   */
+  include_comments?: boolean;
+  /** At most this many messages with `include_comments`, 1-100 (default 100). */
+  comments_limit?: number;
+  /** Add the `usage` block to the result. */
+  include_usage?: boolean;
+}
+
+/**
+ * `live`: on air now. `upcoming`: scheduled, not started yet. `ended`: the broadcast is over (its
+ * video stays online).
+ */
+export type YouTubeLiveStatus = 'live' | 'upcoming' | 'ended';
+
+/**
+ * `text`: a chat message. `super_chat` and `super_sticker`: paid messages. `membership`: a new
+ * member or a membership milestone.
+ */
+export type YouTubeLiveCommentType = 'text' | 'super_chat' | 'super_sticker' | 'membership';
+
+/** The author's badges in a live's chat: the channel's owner, a moderator, a paying member, a verified channel. */
+export type YouTubeLiveCommentBadge = 'owner' | 'moderator' | 'member' | 'verified';
+
+export interface YouTubeLiveJSON {
+  id: string;
+  url: string;
+  title?: string | null;
+  description?: string | null;
+  thumbnail?: string | null;
+  status: YouTubeLiveStatus;
+  is_live: boolean;
+  viewers?: number | null;
+  views?: number | null;
+  likes?: number | null;
+  date_text?: string | null;
+  channel?: string | null;
+  channel_id?: string | null;
+  channel_url?: string | null;
+  channel_subscribers?: number | null;
+  channel_verified: boolean;
+  chat_enabled: boolean;
+}
+
+/** A YouTube live, as its watch page shows it (`getYouTubeLiveInfo()`). What YouTube does not show is `null`. */
+export class YouTubeLive {
+  /** YouTube video ID of the live. */
+  id: string;
+  /** `https://www.youtube.com/watch?v=...` */
+  url: string;
+  title: string | null;
+  /** The live's description, in full. */
+  description: string | null;
+  thumbnail: string | null;
+  /** `'live'`, `'upcoming'` or `'ended'`. */
+  status: YouTubeLiveStatus;
+  /** On air now (`status` is `'live'`). */
+  is_live: boolean;
+  /** People watching now, as YouTube counts them. Only while the live is on air; `null` otherwise. */
+  viewers: number | null;
+  /** Total views of a live that has ended. `null` while it is on air or scheduled. */
+  views: number | null;
+  /** `null` when the channel hides its likes. */
+  likes: number | null;
+  /**
+   * YouTube's own date line, in English: `'Started streaming 5 hours ago'`,
+   * `'Scheduled for Dec 10, 2026'`, `'Streamed live on Dec 7, 2026'`. The exact start time is not given.
+   */
+  date_text: string | null;
+  /** Channel name. */
+  channel: string | null;
+  channel_id: string | null;
+  channel_url: string | null;
+  /** As YouTube displays it, rounded above 1,000 (`59.1K subscribers` gives `59100`). `null` when the channel hides it. */
+  channel_subscribers: number | null;
+  /** The channel has YouTube's verified badge. */
+  channel_verified: boolean;
+  /** The live chat is open. `false` when the channel turned it off, and for a live that has ended. */
+  chat_enabled: boolean;
+
+  constructor(data: YouTubeLiveJSON) {
+    this.id = data.id;
+    this.url = data.url;
+    this.title = data.title ?? null;
+    this.description = data.description ?? null;
+    this.thumbnail = data.thumbnail ?? null;
+    this.status = data.status;
+    this.is_live = data.is_live === true;
+    this.viewers = data.viewers ?? null;
+    this.views = data.views ?? null;
+    this.likes = data.likes ?? null;
+    this.date_text = data.date_text ?? null;
+    this.channel = data.channel ?? null;
+    this.channel_id = data.channel_id ?? null;
+    this.channel_url = data.channel_url ?? null;
+    this.channel_subscribers = data.channel_subscribers ?? null;
+    this.channel_verified = data.channel_verified === true;
+    this.chat_enabled = data.chat_enabled === true;
+  }
+
+  static fromJSON(json: YouTubeLiveJSON): YouTubeLive {
+    return new YouTubeLive(json);
+  }
+}
+
+export interface YouTubeLiveCommentJSON {
+  id?: string;
+  author?: string | null;
+  author_channel_id?: string | null;
+  text?: string;
+  created_at?: string | null;
+  type?: YouTubeLiveCommentType;
+  amount?: string | null;
+  badges?: YouTubeLiveCommentBadge[] | null;
+}
+
+/** A message posted in a YouTube live's chat. */
+export interface YouTubeLiveComment {
+  id?: string;
+  /** The author's name as the chat shows it, usually their @handle. */
+  author?: string | null;
+  /** The author's channel ID. */
+  author_channel_id?: string | null;
+  /**
+   * The message. Emoji are written as themselves, a channel's own emoji as its shortcut
+   * (`:_name:`). For a Super Sticker, the sticker's description; for a membership message, the
+   * member's message, or YouTube's welcome line.
+   */
+  text?: string;
+  /** When the message was posted. */
+  created_at: Date | null;
+  type?: YouTubeLiveCommentType;
+  /**
+   * What a Super Chat or Super Sticker paid, as YouTube writes it, with its currency (`'$5.00'`).
+   * `null` for the other messages.
+   */
+  amount?: string | null;
+  /** The author's badges in this chat; empty when there is none. */
+  badges: YouTubeLiveCommentBadge[];
+}
+
+/** The message pinned at the top of a YouTube live's chat. */
+export interface YouTubeLivePinnedComment {
+  author?: string | null;
+  text?: string;
+}
+
+export interface YouTubeLiveInfoResultJSON {
+  live: YouTubeLiveJSON;
+  comments?: YouTubeLiveCommentJSON[];
+  pinned_comment?: YouTubeLivePinnedComment | null;
+}
+
+export interface YouTubeLiveInfoResult {
+  live: YouTubeLive;
+  /**
+   * Latest chat messages, newest first (YouTube keeps only about the last 70 available here).
+   * Only with `include_comments`; empty for a live that has ended or whose chat is off.
+   */
+  comments?: YouTubeLiveComment[];
+  /** The pinned message, or `null`. Only with `include_comments`. */
+  pinned_comment?: YouTubeLivePinnedComment | null;
+  /** Present when called with `include_usage: true`. */
+  usage?: UsageBlock;
+}
+
+function liveCommentDate(value: string | null | undefined): Date | null {
+  if (value === null || value === undefined) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function youtubeLiveInfoResultFromJSON(json: YouTubeLiveInfoResultJSON): YouTubeLiveInfoResult {
+  const result: YouTubeLiveInfoResult = { live: YouTubeLive.fromJSON(json.live) };
+  if (json.comments !== undefined) {
+    result.comments = (json.comments ?? []).map((comment) => ({
+      ...comment,
+      created_at: liveCommentDate(comment.created_at),
+      badges: comment.badges ?? [],
+    }));
+  }
+  if (json.pinned_comment !== undefined) {
+    result.pinned_comment = json.pinned_comment
+      ? { author: json.pinned_comment.author ?? null, text: json.pinned_comment.text }
+      : null;
+  }
+  return result;
 }

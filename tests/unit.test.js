@@ -710,6 +710,55 @@ const USAGE_DATA_JSON = {
   assert(Object.keys(bare).join() === 'id', 'YouTubeChannel: absent fields stay absent');
 }
 
+// --- One YouTube live: YouTubeLive / youtubeLiveInfoResultFromJSON ---
+// The shape of the API's answers, recorded on 2026-12-08; names, ids and messages are made up.
+const YT_LIVE_JSON = {
+  id: 'Ab3dEf6hIj0',
+  url: 'https://www.youtube.com/watch?v=Ab3dEf6hIj0',
+  title: 'LIVE: Evening news',
+  description: 'The news of the day, live.\n\nMore: https://example.com',
+  thumbnail: 'https://i.ytimg.com/vi/Ab3dEf6hIj0/hqdefault.jpg',
+  status: 'live',
+  is_live: true,
+  viewers: 3189,
+  views: null,
+  likes: 405,
+  date_text: 'Started streaming 8 hours ago',
+  channel: 'News Channel',
+  channel_id: 'UCnewsChannel0000000000a',
+  channel_url: 'https://www.youtube.com/@newschannel',
+  channel_subscribers: 12200000,
+  channel_verified: true,
+  chat_enabled: true,
+};
+const YT_COMMENTS_JSON = [
+  { id: 'ChwKGkNvbW1lbnQx', author: '@viewer_one', author_channel_id: 'UCviewerOne000000000000a', text: 'Hello from Lyon',
+    created_at: '2026-12-08T20:00:05.329Z', type: 'text', amount: null, badges: [] },
+  { id: 'ChwKGkNvbW1lbnQy', author: '@viewer_two', author_channel_id: 'UCviewerTwo000000000000a', text: 'Thanks for the coverage',
+    created_at: '2026-12-08T19:59:58.100Z', type: 'super_chat', amount: '$5.00', badges: ['member'] },
+  { id: 'ChwKGkNvbW1lbnQz', author: '@newschannel', author_channel_id: 'UCnewsChannel0000000000a', text: 'Welcome everyone',
+    created_at: '2026-12-08T19:59:00.259Z', type: 'text', amount: null, badges: ['owner', 'verified'] },
+  { id: 'ChwKGkNvbW1lbnQ0', author: '@viewer_three', author_channel_id: null, text: 'Welcome to Members!',
+    created_at: '2026-12-08T19:58:30.000Z', type: 'membership', amount: null, badges: ['member'] },
+];
+{
+  const ended = sdk.YouTubeLive.fromJSON({ ...YT_LIVE_JSON, status: 'ended', is_live: false, viewers: null, views: 38306, date_text: 'Streamed live on Dec 7, 2026', chat_enabled: false });
+  assert(ended instanceof sdk.YouTubeLive, 'YouTubeLive.fromJSON returns YouTubeLive');
+  assert(ended.status === 'ended' && ended.is_live === false && ended.viewers === null && ended.views === 38306, 'YouTubeLive: an ended live has views, no viewers');
+  assert(ended.date_text === 'Streamed live on Dec 7, 2026' && ended.chat_enabled === false, 'YouTubeLive: date_text / chat_enabled of an ended live');
+  const sparse = sdk.YouTubeLive.fromJSON({ id: 'Ab3dEf6hIj0', url: 'https://www.youtube.com/watch?v=Ab3dEf6hIj0', status: 'upcoming' });
+  assert(sparse.title === null && sparse.likes === null && sparse.channel_subscribers === null && sparse.thumbnail === null, 'YouTubeLive: what YouTube does not show is null');
+  assert(sparse.is_live === false && sparse.channel_verified === false && sparse.chat_enabled === false, 'YouTubeLive: flags default to false');
+
+  const plain = sdk.youtubeLiveInfoResultFromJSON({ live: YT_LIVE_JSON });
+  assert(plain.live instanceof sdk.YouTubeLive && !('comments' in plain) && !('pinned_comment' in plain), 'youtubeLiveInfoResultFromJSON: no chat fields without include_comments');
+  const off = sdk.youtubeLiveInfoResultFromJSON({ live: { ...YT_LIVE_JSON, chat_enabled: false }, comments: [], pinned_comment: null });
+  assert(Array.isArray(off.comments) && off.comments.length === 0 && off.pinned_comment === null, 'youtubeLiveInfoResultFromJSON: a chat that is off gives [] and null');
+  const odd = sdk.youtubeLiveInfoResultFromJSON({ live: YT_LIVE_JSON, comments: [{ text: 'hi', badges: null, created_at: null }], pinned_comment: { text: 'Pinned' } });
+  assert(Array.isArray(odd.comments[0].badges) && odd.comments[0].badges.length === 0 && odd.comments[0].created_at === null, 'YouTubeLiveComment: null badges read as [], null created_at stays null');
+  assert(odd.pinned_comment.author === null && odd.pinned_comment.text === 'Pinned', 'YouTubeLivePinnedComment: author null when absent');
+}
+
 // --- Error classes ---
 {
   const errors = [
@@ -768,7 +817,7 @@ const USAGE_DATA_JSON = {
     'startYouTubeLiveTranscription', 'listYouTubeLiveTranscriptions', 'getYouTubeLiveTranscription',
     'stopYouTubeLiveTranscription', 'streamYouTubeLiveTranscriptionEvents',
     'getTranscript', 'searchYouTube',
-    'listYouTubeSearch', 'listYouTubeLive', 'listYouTubeChannelVideos',
+    'listYouTubeSearch', 'listYouTubeLive', 'listYouTubeChannelVideos', 'getYouTubeLiveInfo',
     'searchFiles',
     'getUsage', 'healthCheck',
   ];
@@ -2230,7 +2279,8 @@ async function runLiveRoomTests() {
       intro: 'Welcome',
       top_viewers: [{ rank: 1, score: 300, user: { unique_id: 'bob' } }],
     },
-    usage: { charges: [{ service_type: 'residential_request', quantity: 2, credits: 0.01 }], total_credits: 0.01 },
+    // The comments cost nothing more: 1 residential_request, as without them.
+    usage: { charges: [{ service_type: 'residential_request', quantity: 1, credits: 0.005 }], total_credits: 0.005 },
   };
   const res = await client.getTikTokLiveRoom({ room_id: '7705498471838665494', include_comments: true, comments_limit: 10, include_usage: true });
   const call = calls.pop();
@@ -3390,6 +3440,104 @@ async function runYouTubeListTests() {
   assert(noCredits instanceof sdk.PaymentRequiredError && noCredits.status === undefined, 'listYouTubeSearch 402 throws, never a partial result');
 }
 
+// --- One YouTube live: getYouTubeLiveInfo ---
+async function runYouTubeLiveInfoTests() {
+  const client = new sdk.VidNavigatorClient({ apiKey: 'test-key' });
+  const http = makeHttpStub(client);
+  const usage = { charges: [{ service_type: 'residential_request', quantity: 1, credits: 0.005 }], total_credits: 0.005 };
+  const sentBody = () => {
+    const data = http.last().data;
+    return typeof data === 'string' ? JSON.parse(data) : data;
+  };
+
+  // The live alone: the body, then the parsed answer.
+  http.on('POST /youtube/live/info', [200, { status: 'success', data: { live: YT_LIVE_JSON }, usage }]);
+  const plain = await client.getYouTubeLiveInfo({ video_id: 'Ab3dEf6hIj0', include_usage: true });
+  {
+    const call = http.last();
+    assert(call.method === 'POST' && call.url === '/youtube/live/info', 'getYouTubeLiveInfo posts /youtube/live/info');
+    assert(JSON.stringify(sentBody()) === JSON.stringify({ video_id: 'Ab3dEf6hIj0', include_usage: true }), `getYouTubeLiveInfo sends the given fields (${JSON.stringify(sentBody())})`);
+  }
+  const live = plain.live;
+  assert(live instanceof sdk.YouTubeLive, 'getYouTubeLiveInfo: live is a YouTubeLive');
+  assert(live.id === 'Ab3dEf6hIj0' && live.url.endsWith('Ab3dEf6hIj0') && live.status === 'live' && live.is_live === true, 'YouTubeLive id / url / status / is_live');
+  assert(live.title === 'LIVE: Evening news' && live.description.startsWith('The news of the day') && live.thumbnail.includes('hqdefault'), 'YouTubeLive title / description / thumbnail');
+  assert(live.viewers === 3189 && live.views === null && live.likes === 405, 'YouTubeLive viewers / views / likes');
+  assert(live.date_text === 'Started streaming 8 hours ago', 'YouTubeLive date_text');
+  assert(live.channel === 'News Channel' && live.channel_id === 'UCnewsChannel0000000000a' && live.channel_url === 'https://www.youtube.com/@newschannel', 'YouTubeLive channel / channel_id / channel_url');
+  assert(live.channel_subscribers === 12200000 && live.channel_verified === true && live.chat_enabled === true, 'YouTubeLive channel_subscribers / channel_verified / chat_enabled');
+  assert(plain.comments === undefined && plain.pinned_comment === undefined, 'getYouTubeLiveInfo: no chat fields without include_comments');
+  assert(plain.usage instanceof sdk.UsageBlock && plain.usage.chargeFor('residential_request').quantity === 1, 'getYouTubeLiveInfo usage: 1 residential_request');
+
+  // With the chat.
+  http.on('POST /youtube/live/info', [200, {
+    status: 'success',
+    data: { live: YT_LIVE_JSON, comments: YT_COMMENTS_JSON, pinned_comment: { author: '@newschannel', text: 'Be kind in the chat' } },
+  }]);
+  const chat = await client.getYouTubeLiveInfo({ channel: '@newschannel', include_comments: true, comments_limit: 20 });
+  assert(JSON.stringify(sentBody()) === JSON.stringify({ channel: '@newschannel', include_comments: true, comments_limit: 20 }), `getYouTubeLiveInfo sends include_comments / comments_limit (${JSON.stringify(sentBody())})`);
+  assert(chat.comments.length === 4, 'getYouTubeLiveInfo returns the comments');
+  const [first, paid, owner, member] = chat.comments;
+  assert(first.id === 'ChwKGkNvbW1lbnQx' && first.author === '@viewer_one' && first.author_channel_id === 'UCviewerOne000000000000a' && first.text === 'Hello from Lyon', 'YouTubeLiveComment id / author / author_channel_id / text');
+  assert(first.created_at instanceof Date && first.created_at.toISOString() === '2026-12-08T20:00:05.329Z', 'YouTubeLiveComment created_at is a Date');
+  assert(first.type === 'text' && first.amount === null && Array.isArray(first.badges) && first.badges.length === 0, 'YouTubeLiveComment type / amount / badges of a text message');
+  assert(paid.type === 'super_chat' && paid.amount === '$5.00' && paid.badges.join() === 'member', 'YouTubeLiveComment: a Super Chat has its amount');
+  assert(owner.badges.join() === 'owner,verified' && member.type === 'membership' && member.author_channel_id === null, 'YouTubeLiveComment badges / membership');
+  assert(chat.comments.every((c, i, all) => i === 0 || all[i - 1].created_at >= c.created_at), 'comments newest first, as sent');
+  assert(chat.pinned_comment.author === '@newschannel' && chat.pinned_comment.text === 'Be kind in the chat', 'getYouTubeLiveInfo pinned_comment');
+  assert(chat.usage === undefined, 'getYouTubeLiveInfo: no usage when not asked');
+
+  // A url, and include_comments: false is sent (a value, not an absence).
+  http.on('POST /youtube/live/info', [200, { status: 'success', data: { live: YT_LIVE_JSON } }]);
+  await client.getYouTubeLiveInfo({ url: 'https://www.youtube.com/live/Ab3dEf6hIj0', include_comments: false });
+  assert(JSON.stringify(sentBody()) === JSON.stringify({ url: 'https://www.youtube.com/live/Ab3dEf6hIj0', include_comments: false }), `getYouTubeLiveInfo sends url and include_comments: false (${JSON.stringify(sentBody())})`);
+
+  // Exactly one of video_id, url or channel, checked before anything is sent.
+  const before = http.calls.length;
+  for (const bad of [
+    {},
+    { video_id: '' },
+    { include_comments: true },
+    { video_id: 'Ab3dEf6hIj0', url: 'https://youtu.be/Ab3dEf6hIj0' },
+    { video_id: 'Ab3dEf6hIj0', channel: '@newschannel' },
+    { url: 'https://www.youtube.com/@newschannel', channel: '@newschannel' },
+    { video_id: 'Ab3dEf6hIj0', url: 'https://youtu.be/Ab3dEf6hIj0', channel: '@newschannel' },
+  ]) {
+    const err = await client.getYouTubeLiveInfo(bad).catch((e) => e);
+    assert(err instanceof sdk.VidNavigatorError && err.message.includes('exactly one of video_id, url or channel'), `getYouTubeLiveInfo refuses ${JSON.stringify(bad)}`);
+  }
+  assert(http.calls.length === before, 'refused getYouTubeLiveInfo calls never reach the API');
+
+  // Errors.
+  const error = (code, message) => ({ status: 'error', error: code, message });
+  for (const [status, code, Cls] of [
+    [404, 'live_not_found', sdk.NotFoundError],
+    [502, 'youtube_unavailable', sdk.ServerError],
+    [400, 'invalid_parameter', sdk.BadRequestError],
+    [400, 'invalid_video_id', sdk.BadRequestError],
+    [400, 'invalid_url', sdk.BadRequestError],
+    [400, 'invalid_channel', sdk.BadRequestError],
+    [400, 'invalid_comments_limit', sdk.BadRequestError],
+    [402, 'insufficient_credits', sdk.InsufficientCreditsError],
+  ]) {
+    http.on('POST /youtube/live/info', [status, error(code, 'No.')]);
+    const e = await client.getYouTubeLiveInfo({ channel: '@nobody-here' }).then(() => null, (err) => err);
+    assert(e instanceof Cls && e.status_code === status && e.error_code === code, `getYouTubeLiveInfo ${status} ${code} throws ${Cls.name}`, e && `${e.name}: ${e.status_code} ${e.error_code}`);
+  }
+
+  // The timeout is raised to 60 s for this call only, and never lowered.
+  const seen = [];
+  const reply = { status: 'success', data: { live: YT_LIVE_JSON } };
+  const real = new sdk.VidNavigatorClient({ apiKey: 'k', axiosConfig: { timeout: 30000 } });
+  real.client.request = async (config) => { seen.push(config.timeout); return { data: reply }; };
+  await real.getYouTubeLiveInfo({ video_id: 'Ab3dEf6hIj0' });
+  real.client.defaults.timeout = 300000;
+  await real.getYouTubeLiveInfo({ video_id: 'Ab3dEf6hIj0' });
+  real.client.defaults.timeout = 0;
+  await real.getYouTubeLiveInfo({ video_id: 'Ab3dEf6hIj0' });
+  assert(seen[0] === 60000 && seen[1] === 300000 && seen[2] === undefined, `getYouTubeLiveInfo timeout raised, never lowered (${seen})`);
+}
+
 async function runUsageTests() {
   const client = new sdk.VidNavigatorClient({ apiKey: 'test-key' });
   client.request = async (method, url) => {
@@ -3420,6 +3568,7 @@ runClientMethodTests()
   .then(runPollingTests)
   .then(runErrorMappingTests)
   .then(runYouTubeListTests)
+  .then(runYouTubeLiveInfoTests)
   .then(() => process.exit(summary()))
   .catch((e) => {
     fail('client method tests', e.stack || e.message);

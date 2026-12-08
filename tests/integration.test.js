@@ -582,8 +582,8 @@ async function run() {
       const chat = await client.getTikTokLiveRoom({ room_id: busiest.id, include_comments: true, comments_limit: 10, include_usage: true });
       assert(Array.isArray(chat.comments) && chat.comments.length <= 10, 'getTikTokLiveRoom include_comments returns up to comments_limit');
       assert(chat.comments.every((c) => c.text && c.author && c.author.unique_id), 'getTikTokLiveRoom comments have text and author');
-      const expected = chat.room.isLive ? 2 : 1;
-      assert(chat.usage.charges.find((c) => c.service_type === 'residential_request').quantity === expected, `getTikTokLiveRoom with comments bills ${expected}`);
+      // The comments cost nothing more (since 2026-12-08).
+      assert(chat.usage.charges.find((c) => c.service_type === 'residential_request').quantity === 1, 'getTikTokLiveRoom with comments bills 1 residential_request');
     } catch (e) { fail('getTikTokLiveRoom', `${e.name}: ${e.message}`); }
     try {
       await client.getTikTokLiveRoom({ room_id: '123' });

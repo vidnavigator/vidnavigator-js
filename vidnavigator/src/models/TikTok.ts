@@ -746,7 +746,7 @@ export interface TikTokLiveRoomRequest {
   url?: string;
   /**
    * Also return the latest comments (up to 50, newest first), the pinned comment, the intro and the
-   * top viewers. Bills 2 `residential_request` instead of 1. Default `false`.
+   * top viewers, at no extra cost (1 `residential_request` with or without them). Default `false`.
    */
   include_comments?: boolean;
   /** At most this many comments, 1-50 (default 50). */
