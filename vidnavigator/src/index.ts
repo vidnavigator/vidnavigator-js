@@ -87,6 +87,10 @@ import {
   YouTubeListedVideoJSON,
   YouTubeChannel,
   YouTubeChannelJSON,
+  YouTubeLiveInfoRequest,
+  YouTubeLiveInfoResult,
+  YouTubeLiveInfoResultJSON,
+  youtubeLiveInfoResultFromJSON,
 } from './models';
 import { VidNavigatorError, PaymentRequiredError } from './errors';
 import { buildApiError } from './http';
@@ -101,7 +105,7 @@ export type { FetchLike, FetchLikeResponse, FetchLikeReader } from './sse';
 export type { TaskStatus, PollableTask, PollOptions, JobOperation, SubmitOptions, RunOptions, JobInfo } from './jobs';
 
 /** SDK version (keep in sync with package.json) */
-export const SDK_VERSION = '4.0.0';
+export const SDK_VERSION = '4.1.0';
 
 /**
  * A LIVE room, and the start of a LIVE transcription (TikTok or YouTube), usually answer in 1-5 s,
@@ -1273,7 +1277,7 @@ export class VidNavigatorClient {
    *
    * The room has no likes, comment count or share count: TikTok gives those to LIVE search only.
    * A room or account that does not exist throws `NotFoundError` (`error_code` `live_not_found`)
-   * and is not billed. Billing: 1 `residential_request`, 2 with `include_comments`.
+   * and is not billed. Billing: 1 `residential_request`, with or without `include_comments`.
    */
   async getTikTokLiveRoom(payload: TikTokLiveRoomRequest): Promise<TikTokLiveRoomResult> {
     const response = await this.request<ApiSuccessResponse<TikTokLiveRoomResultJSON>>(
@@ -2059,6 +2063,43 @@ export class VidNavigatorClient {
       next_cursor: response.data.next_cursor ?? null,
       usage: response.usage ? UsageBlock.fromJSON(response.usage) : undefined,
     };
+  }
+
+  /**
+   * One YouTube live, right away (`POST /youtube/live/info`, no job): by `video_id`, `url` or
+   * `channel`, exactly one (checked before anything is sent). A channel gives the live it
+   * broadcasts now, or the one it has scheduled.
+   *
+   * `live` is the live as its watch page shows it: `status` (`'live'`, `'upcoming'` or `'ended'`),
+   * `is_live`, `viewers` (watching now), `views` (once it has ended), `likes`, `date_text`
+   * (YouTube's own date line), the description, the channel with its subscribers, and
+   * `chat_enabled`. With `include_comments: true` the result also has `comments`, the latest chat
+   * messages (newest first, up to `comments_limit`, max 100; YouTube keeps only about the last 70
+   * available here), Super Chats and Super Stickers with their `amount`, and `pinned_comment`. A
+   * live that has ended, or whose chat is off, has no comments (`[]`).
+   *
+   * Throws `NotFoundError` (`error_code` `live_not_found`) when the video does not exist, is
+   * private or was never a live (a premiere included), or the channel does not exist or has no
+   * live; `BadRequestError` (`invalid_video_id`, `invalid_url`, `invalid_channel`, or a
+   * `comments_limit` outside 1-100); `ServerError` with `error_code` `youtube_unavailable`
+   * (HTTP 502) when YouTube did not answer: retry later. Billing: 1 `residential_request`, with or
+   * without `include_comments`; not billed when there is no such live, nor when YouTube does not
+   * answer.
+   */
+  async getYouTubeLiveInfo(payload: YouTubeLiveInfoRequest): Promise<YouTubeLiveInfoResult> {
+    requireExactlyOne(payload, ['video_id', 'url', 'channel']);
+    // It usually answers in 1-2 s, and the API asks for a client timeout of 60 s: the lists' minimum.
+    const response = await this.request<ApiSuccessResponse<YouTubeLiveInfoResultJSON>>(
+      'POST',
+      '/youtube/live/info',
+      payload,
+      undefined,
+      undefined,
+      YOUTUBE_LIST_TIMEOUT_MS
+    );
+    const result = youtubeLiveInfoResultFromJSON(response.data);
+    if (response.usage) result.usage = UsageBlock.fromJSON(response.usage);
+    return result;
   }
 
   async searchFiles(payload: SearchFilesPayload): Promise<SearchFilesResult> {

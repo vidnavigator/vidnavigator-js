@@ -4844,6 +4844,197 @@
         }
       }
     },
+    "/youtube/live/info": {
+      "post": {
+        "summary": "Get one YouTube live (sync)",
+        "description": "Get one YouTube live, synchronously: by `video_id`, by URL, or by `channel`. Send exactly one of the three.\n\nThe live comes as its watch page shows it: whether it is live now, scheduled or has ended, the people watching now, its likes, YouTube's own date line, its description, and its channel with its subscriber count. A `channel` (or a channel URL) returns the live it broadcasts now or, when it is not live, the live it has scheduled. A video that was never a live (a premiere included), and a channel with no live, answer `404 live_not_found`.\n\nWith `include_comments: true`, the response also has the latest chat messages (up to 100, newest first), Super Chats and Super Stickers with their amount, and the pinned message. YouTube only keeps the latest messages of a live's chat available here (about 70): earlier ones cannot be retrieved. A live that has ended, or whose chat is off, returns no comments.\n\nTo find the lives on air for a keyword, use `POST /youtube/live/search`; to transcribe what is said in one as it is said, `POST /youtube/live/transcribe`.\n\nUsually answers in 1-2 s; allow a client timeout of 60 s.",
+        "operationId": "getYouTubeLiveInfo",
+        "tags": [
+          "Search"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "Exactly one of `video_id`, `url` or `channel`.",
+                "properties": {
+                  "video_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{11}$",
+                    "description": "The ID of a YouTube live, e.g. the `id` of a `POST /youtube/live/search` result.",
+                    "example": "KIc_EKADsOI"
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "The live's URL (`https://www.youtube.com/watch?v=<id>`, `https://youtu.be/<id>`, `https://www.youtube.com/live/<id>`), or a channel URL (`https://www.youtube.com/@handle`, `https://www.youtube.com/@handle/live`, `https://www.youtube.com/channel/UC...`): its live.",
+                    "example": "https://www.youtube.com/watch?v=KIc_EKADsOI"
+                  },
+                  "channel": {
+                    "type": "string",
+                    "description": "A YouTube channel, by `@handle`, channel URL or channel ID (`UC...`): the live it broadcasts now, or the one it has scheduled.",
+                    "example": "@NASASpaceflight"
+                  },
+                  "include_comments": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Also return the latest chat messages and the pinned message."
+                  },
+                  "comments_limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "default": 100,
+                    "description": "Maximum messages returned with `include_comments`."
+                  },
+                  "include_usage": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, the response includes the `usage` block of this request."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The live.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "live": {
+                          "$ref": "#/components/schemas/YouTubeLive"
+                        },
+                        "comments": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/YouTubeLiveComment"
+                          },
+                          "description": "Latest chat messages, newest first. Only with `include_comments`; empty for a live that has ended or whose chat is off."
+                        },
+                        "pinned_comment": {
+                          "type": "object",
+                          "nullable": true,
+                          "description": "The message pinned at the top of the chat, if any. Only with `include_comments`.",
+                          "properties": {
+                            "author": {
+                              "type": "string",
+                              "nullable": true,
+                              "example": "@BallisticLive"
+                            },
+                            "text": {
+                              "type": "string",
+                              "example": "Tell Santa what present you'd like for Christmas in the chat"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccessDenied"
+          },
+          "404": {
+            "description": "No such live: the video does not exist, is private or was never a live, or the channel does not exist or has no live.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "live_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "502": {
+            "description": "YouTube did not answer. Retry later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "youtube_unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/tweet/statement": {
       "post": {
         "summary": "Extract structured claim from an X/Twitter tweet",
@@ -12037,6 +12228,174 @@
             "type": "integer",
             "description": "As YouTube displays it, rounded above 1,000.",
             "example": 151000
+          }
+        }
+      },
+      "YouTubeLive": {
+        "type": "object",
+        "description": "A YouTube live, as its watch page shows it.",
+        "required": [
+          "id",
+          "url",
+          "status",
+          "is_live",
+          "channel_verified",
+          "chat_enabled"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "YouTube video ID of the live.",
+            "example": "KIc_EKADsOI"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "example": "https://www.youtube.com/watch?v=KIc_EKADsOI"
+          },
+          "title": {
+            "type": "string",
+            "nullable": true,
+            "example": "North Pole Live: Santa Tracker with Christmas Countdown"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "description": "The live's description, in full."
+          },
+          "thumbnail": {
+            "type": "string",
+            "format": "uri",
+            "example": "https://i.ytimg.com/vi/KIc_EKADsOI/hqdefault.jpg"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "live",
+              "upcoming",
+              "ended"
+            ],
+            "description": "`live`: on air now. `upcoming`: scheduled, not started yet. `ended`: the broadcast is over (its video stays online).",
+            "example": "live"
+          },
+          "is_live": {
+            "type": "boolean",
+            "description": "On air now (`status` is `live`)."
+          },
+          "viewers": {
+            "type": "integer",
+            "nullable": true,
+            "description": "People watching now, as YouTube counts them. Only while the live is on air; null otherwise.",
+            "example": 189
+          },
+          "views": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Total views of a live that has ended. null while it is on air or scheduled: YouTube shows no view count then.",
+            "example": 38306
+          },
+          "likes": {
+            "type": "integer",
+            "nullable": true,
+            "description": "null when the channel hides its likes.",
+            "example": 8326
+          },
+          "date_text": {
+            "type": "string",
+            "nullable": true,
+            "description": "YouTube's own date line, in English: `Started streaming 5 hours ago`, `Started streaming on Nov 11, 2026`, `Scheduled for Dec 10, 2026`, `Streamed live on Dec 7, 2026`. The exact start time is not given.",
+            "example": "Started streaming on Nov 11, 2026"
+          },
+          "channel": {
+            "type": "string",
+            "nullable": true,
+            "description": "Channel name.",
+            "example": "Ballistic Live"
+          },
+          "channel_id": {
+            "type": "string",
+            "nullable": true,
+            "example": "UCUztwhbfcaHlWAY3A5Yzymw"
+          },
+          "channel_url": {
+            "type": "string",
+            "format": "uri",
+            "nullable": true,
+            "example": "https://www.youtube.com/@BallisticLive"
+          },
+          "channel_subscribers": {
+            "type": "integer",
+            "nullable": true,
+            "description": "As YouTube displays it, rounded above 1,000 (`59.1K subscribers` gives `59100`). null when the channel hides it.",
+            "example": 59100
+          },
+          "channel_verified": {
+            "type": "boolean",
+            "description": "The channel has YouTube's verified badge."
+          },
+          "chat_enabled": {
+            "type": "boolean",
+            "description": "The live chat is open. false when the channel turned it off, and for a live that has ended."
+          }
+        }
+      },
+      "YouTubeLiveComment": {
+        "type": "object",
+        "description": "A message posted in a YouTube live's chat.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "nullable": true,
+            "description": "The author's name as the chat shows it, usually their @handle.",
+            "example": "@viewer"
+          },
+          "author_channel_id": {
+            "type": "string",
+            "nullable": true,
+            "description": "The author's channel ID."
+          },
+          "text": {
+            "type": "string",
+            "description": "The message. Emoji are written as themselves, a channel's own emoji as its shortcut (`:_name:`). For a Super Sticker, the sticker's description; for a membership message, the member's message, or YouTube's welcome line.",
+            "example": "Greetings from Ohio!"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the message was posted (UTC, ISO 8601, milliseconds)."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "text",
+              "super_chat",
+              "super_sticker",
+              "membership"
+            ],
+            "description": "`text`: a chat message. `super_chat` and `super_sticker`: paid messages. `membership`: a new member or a membership milestone."
+          },
+          "amount": {
+            "type": "string",
+            "nullable": true,
+            "description": "What a Super Chat or Super Sticker paid, as YouTube writes it, with its currency (`$5.00`, `\u20ac2.00`). null for the other messages.",
+            "example": "$5.00"
+          },
+          "badges": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "owner",
+                "moderator",
+                "member",
+                "verified"
+              ]
+            },
+            "description": "The author's badges in this chat: the channel's owner, a moderator, a paying member, a verified channel."
           }
         }
       }
