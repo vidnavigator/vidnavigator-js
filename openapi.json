@@ -2848,7 +2848,40 @@
             "$ref": "#/components/responses/ServiceUnavailable"
           },
           "429": {
-            "$ref": "#/components/responses/RateLimitExceeded"
+            "description": "Too many TikTok searches already in progress for this account (`too_many_active_jobs`): wait for one to finish, or `Retry-After` seconds. Or too many requests (`rate_limit_exceeded`, see `Retry-After`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "too_many_active_jobs",
+                        "rate_limit_exceeded"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before the next call.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           }
         }
       }
