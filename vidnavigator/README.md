@@ -16,6 +16,7 @@ The official JavaScript/TypeScript SDK for the [VidNavigator Developer API](http
 - **Async TikTok profile scraping, keyword search and LIVE search** — collect public TikTok videos, or LIVE rooms with their stream URLs, in the background, then read results via cursor pagination or a signed `download_url`, optionally notified by webhook.
 - **TikTok LIVE room** — check one room or streamer right away, with its latest comments, pinned comment and top viewers.
 - **YouTube live info** — check one YouTube live or channel right away: live, scheduled or ended, its viewers and likes, and the latest messages of its chat.
+- **Snapchat, without AI** — search Snapchat by keyword and country, read a hashtag's or a topic's Spotlight videos, a country's trending feed, the latest snaps at a place, a public profile with its story and highlights, or one Spotlight video.
 - **TikTok and YouTube LIVE transcription in real time**: what is said in a TikTok LIVE room or a YouTube live, sentence by sentence as it is said, over one event stream, by polling or by webhook.
 - **Instagram carousel support** — select a specific video by index, or transcribe every video in a carousel post with one call.
 - **Structured data extraction** — say in plain words what to extract (`what_to_extract`), or define a JSON Schema, and receive typed fields from what a video or a file says and shows, with the moments each value comes from (`evidence`).
@@ -1074,6 +1075,52 @@ if (pinned_comment) console.log('pinned:', pinned_comment.text);
 - It usually answers in 1-2 s; a shorter configured axios timeout is raised to 60 s for this call only.
 - Billing: 1 `residential_request` per call, with or without `include_comments`. Not billed when there is no such live, nor when YouTube does not answer.
 
+### 10f. Snapchat: search, hashtags, topics, trending, places, profiles, one video (sync)
+
+Seven calls read Snapchat right away, no job and no AI. Each takes one object, sends only the fields you give, and accepts `include_usage`.
+
+```ts
+// Search by keyword, as a visitor from a country sees it (default 'FR')
+const found = await vn.searchSnapchat({ query: 'football', country: 'US' });
+console.log(found.country, found.total_found, found.related_hashtags);
+for (const video of found.videos) console.log(video.title, video.views, video.creator, video.video_url);
+console.log(found.profiles[0]?.username, found.places[0]?.name);
+
+// A hashtag's page, a topic's page
+const tag = await vn.getSnapchatHashtagVideos({ hashtag: 'football' });          // or '#football'
+const topic = await vn.getSnapchatTopicVideos({ topic: 'real madrid' });         // or 'real-madrid', or its URL
+
+// A country's trending feed, page by page
+let page = await vn.getSnapchatTrendingVideos({ country: 'US', max_results: 50 });
+while (page.next_cursor) {
+  page = await vn.getSnapchatTrendingVideos({ cursor: page.next_cursor });
+}
+
+// The latest public snaps at a place (name, page URL or ID)
+const london = await vn.getSnapchatPlaceSnaps({ place: 'London' });
+console.log(london.place.name, london.snaps.length, london.other_places.map((p) => p.name));
+
+// A public profile: details, Spotlight videos, story and highlights
+const { profile, spotlights, story, highlights } = await vn.getSnapchatProfile({
+  username: 'carmmieecat', // or '@carmmieecat', or its URL
+  include_snaps: true,     // the address of each snap of the story and the highlights
+});
+
+// One Spotlight video
+const { video } = await vn.getSnapchatVideo({ url: 'https://www.snapchat.com/@moha-mr9/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYeGN6ZmxyY3JnAZ5paaNZAZ5paYqEAAAAAw' });
+console.log(video.title, video.duration, video.published_at, video.transcript_url);
+```
+
+- `searchSnapchat({ query, country? })` returns `{ query, country, videos, profiles, places, related_hashtags, total_found }`: about 20 Spotlight videos, public profiles, places and related hashtags, as snapchat.com's search shows them to a visitor from `country` (ISO 3166-1 alpha-2, lowercase or uppercase, default `FR`). One page per search: there is no next page. A place goes to `getSnapchatPlaceSnaps()`, a profile to `getSnapchatProfile()`, a hashtag to `getSnapchatHashtagVideos()`.
+- `getSnapchatHashtagVideos({ hashtag })` returns `{ hashtag, videos, related_topics, total_found }` (about 30 videos). Snapchat makes a page for some hashtags only: for the others it throws `NotFoundError` (`'hashtag_not_found'`), and `searchSnapchat()` with the same word finds their videos.
+- `getSnapchatTopicVideos({ topic })` returns `{ topic, videos, related_topics, total_found }` (about 20 to 25 videos). `topic` takes words, the slug or the topic's URL. No such topic: `NotFoundError` (`'topic_not_found'`).
+- `getSnapchatTrendingVideos({ country?, max_results?, cursor? })` returns `{ country, videos, total_found, next_cursor }`: the videos Snapchat recommends in a country now (default `US`), 1 to 100 per call (default 20). Send `next_cursor` back as `cursor` for the next videos; it is `null` at the end of the feed, or after about 1,000 videos. The feed gives no duration, keywords or blocked countries: `getSnapchatVideo()` gives them for one video.
+- `getSnapchatPlaceSnaps({ place })` returns `{ place, snaps, other_places, total_found }`: the latest public snaps posted at a place, usually 20 to 30 of the last hours for a big city, older ones for a quieter place, none for some regions. Snapchat refreshes a place's page about once an hour. A `SnapchatPlaceSnap` has `is_spotlight`; a Spotlight has a `url` for `getSnapchatVideo()`. Snapchat gives the place's position, not the snaps'. No such place: `NotFoundError` (`'place_not_found'`).
+- `getSnapchatProfile({ username, include_snaps? })` returns `{ profile, spotlights, story, highlights }`. `story` is the current story or `null`; each story or highlight has `snap_count`, and its `snaps` (`id`, `type`, `media_url`, `duration_ms`) with `include_snaps: true`. No such profile: `NotFoundError` (`'profile_not_found'`).
+- `getSnapchatVideo({ url })` returns `{ video }` for a Spotlight link or a share link that leads to one. No such video: `NotFoundError` (`'video_not_found'`); a link that is not a Spotlight link: `BadRequestError` (`'invalid_url'`).
+- A `SnapchatVideo` has `id`, `url`, `title`, `description`, `caption`, `thumbnail`, `video_url` (the MP4: use it soon after the call, as Snapchat may change it), `duration`, `published_at` as a `Date`, `views`, `likes`, `comments`, `shares`, `creator`, `creator_name`, `creator_url`, `hashtags`, `keywords`, `blocked_countries`, `transcript_url`, `width` and `height`. A field Snapchat does not give is absent.
+- When Snapchat does not answer, the call throws `ServerError` (`'snapchat_unavailable'`, 502): retry later.
+
 ### 11. Organize files with namespaces
 
 ```ts
@@ -1280,6 +1327,13 @@ With `include_scenes: true`, the `TweetStatement` also has `frames_analyzed`, an
 | `listYouTubeLive(payload)` | YouTube broadcasts live now for a query, without AI (`POST /v1/youtube/live/search`). Returns `{ results, query, total_found, next_cursor, usage? }`, like `listYouTubeSearch` |
 | `listYouTubeChannelVideos(payload)` | The videos of a YouTube channel, without AI (`POST /v1/youtube/channel`). Returns `{ channel, videos, total_found, next_cursor, usage? }` |
 | `getYouTubeLiveInfo(payload)` | One YouTube live right away (`POST /v1/youtube/live/info`), by `video_id`, `url` or `channel`. Options: `include_comments`, `comments_limit`, `include_usage`. Returns `{ live, comments?, pinned_comment?, usage? }`. See [One YouTube live and its chat](#10e-one-youtube-live-and-its-chat-sync) |
+| `searchSnapchat(payload)` | Search Snapchat by keyword and `country` (default `FR`), without AI (`POST /v1/snapchat/search`). Returns `{ query, country, videos, profiles, places, related_hashtags, total_found, usage? }`. See [Snapchat](#10f-snapchat-search-hashtags-topics-trending-places-profiles-one-video-sync) |
+| `getSnapchatHashtagVideos(payload)` | The Spotlight videos of a hashtag (`POST /v1/snapchat/hashtag`). Returns `{ hashtag, videos, related_topics, total_found, usage? }` |
+| `getSnapchatTopicVideos(payload)` | The Spotlight videos of a topic (`POST /v1/snapchat/topic`). Returns `{ topic, videos, related_topics, total_found, usage? }` |
+| `getSnapchatTrendingVideos(payload)` | A country's Spotlight feed (`POST /v1/snapchat/trending`). Options: `country`, `max_results`, `cursor`. Returns `{ country, videos, total_found, next_cursor, usage? }` |
+| `getSnapchatPlaceSnaps(payload)` | The latest snaps at a place (`POST /v1/snapchat/geo/search`). Returns `{ place, snaps, other_places, total_found, usage? }` |
+| `getSnapchatProfile(payload)` | A public profile (`POST /v1/snapchat/profile`). Options: `include_snaps`. Returns `{ profile, spotlights, story, highlights, usage? }` |
+| `getSnapchatVideo(payload)` | One Spotlight video (`POST /v1/snapchat/video`). Returns `{ video, usage? }` |
 | `searchFiles(payload)` | Semantic search across uploaded files, with optional `namespace_ids` scope |
 
 **`searchYouTube` options without AI (the default):** `analyze` (`false` or left out), and the `listYouTubeSearch` options below.
@@ -1336,7 +1390,7 @@ try {
 | `PaymentRequiredError` | 402 | Any 402. Its two subclasses, `InsufficientCreditsError` and `StorageQuotaExceededError`, say which one |
 | `InsufficientCreditsError` | 402 | Not enough credits (`insufficient_credits`), at job submit or while a job runs. Extends `PaymentRequiredError` |
 | `AccessDeniedError` | 403 | Insufficient permissions |
-| `NotFoundError` | 404 | Resource does not exist, a job's `task_id` is unknown or expired (`task_not_found`), or there is no YouTube channel at that address (`channel_not_found`), or no such YouTube live or TikTok LIVE room (`live_not_found`) |
+| `NotFoundError` | 404 | Resource does not exist, a job's `task_id` is unknown or expired (`task_not_found`), or there is no YouTube channel at that address (`channel_not_found`), or no such YouTube live or TikTok LIVE room (`live_not_found`), or no such Snapchat hashtag, topic, place, profile or video (`hashtag_not_found`, `topic_not_found`, `place_not_found`, `profile_not_found`, `video_not_found`) |
 | `ScenesNotAvailableError` | 409 | `include_scenes` was asked on an uploaded file that has no scenes to read (`scenes_not_available`). Has `scenes_status` (`'none'`, `'processing'` or `'failed'`) and, when failed, `scenes_error` |
 | `StorageQuotaExceededError` | 402 | The storage of the plan is full (`storage_quota_exceeded`, on upload). A `PaymentRequiredError`, from 3.0.2 |
 | `RateLimitExceededError` | 429 | Too many requests (`rate_limit_exceeded`): see the [rate limits](https://docs.vidnavigator.com/api-reference/rate-limiting) |
@@ -1344,7 +1398,7 @@ try {
 | `TooManyActiveSessionsError` | 429 | A LIVE transcription could not start: your organization's limit of LIVEs transcribed at once, TikTok and YouTube together, is reached (`too_many_active_sessions`). Not a `RateLimitExceededError`: stop a session or wait for one to end |
 | `LiveEndedError` | 409 | A LIVE transcription could not start: the LIVE is not on air, or the YouTube video is not live now (`live_ended`) |
 | `GeoRestrictedError` | 451 | Content unavailable in your region |
-| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a YouTube list or `getYouTubeLiveInfo` call (`youtube_unavailable`, 502), or did not serve a live or its sound (`live_unavailable`, 502): retry later |
+| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a YouTube list or `getYouTubeLiveInfo` call (`youtube_unavailable`, 502), or did not serve a live or its sound (`live_unavailable`, 502), or Snapchat did not answer a Snapchat call (`snapchat_unavailable`, 502): retry later |
 | `SystemOverloadError` | 503 | Temporary overload (has `retry_after_seconds`) |
 | `TaskTimeoutError` | - | Waiting for a job took longer than `timeoutMs`. Has `task_id`; the job keeps running, so `resume(task_id)` it |
 | `WebhookSignatureError` | - | `constructWebhookEvent()` got a missing, invalid, or expired signature |
@@ -1367,6 +1421,8 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `YouTubeChannel` | A channel, from `listYouTubeChannelVideos`: `id`, `title`, `handle`, `url`, `thumbnail` (avatar), `subscriber_count`, `video_count` |
 | `YouTubeLive` | A live, from `getYouTubeLiveInfo`: `id`, `url`, `title`, `description`, `thumbnail`, `status` (`'live'`, `'upcoming'`, `'ended'`), `is_live`, `viewers`, `views`, `likes`, `date_text`, `channel`, `channel_id`, `channel_url`, `channel_subscribers`, `channel_verified`, `chat_enabled`. Fields YouTube does not show are `null` |
 | `YouTubeLiveComment` | A message of a live's chat, from `getYouTubeLiveInfo` with `include_comments`: `id`, `author`, `author_channel_id`, `text`, `created_at` as a `Date`, `type` (`'text'`, `'super_chat'`, `'super_sticker'`, `'membership'`), `amount`, `badges` |
+| `SnapchatVideo` | A Spotlight video, from the Snapchat calls: `id`, `url`, `title`, `description`, `caption`, `thumbnail`, `video_url`, `duration`, `published_at` as a `Date`, `views`, `likes`, `comments`, `shares`, `creator`, `creator_name`, `creator_url`, `hashtags`, `keywords`, `blocked_countries`, `transcript_url`, `width`, `height`. Fields Snapchat does not give are absent |
+| `SnapchatProfile`, `SnapchatProfileResult`, `SnapchatPlace`, `SnapchatPlaceSnap`, `SnapchatStory`, `SnapchatSnap` | The profile, the profile found by a search, the place, a snap at a place, a story or highlight and one of its snaps, as described in [Snapchat](#10f-snapchat-search-hashtags-topics-trending-places-profiles-one-video-sync) |
 | `FileSearchResult` | Extends `FileInfo` with `relevance_score`, `query_answer`, timestamps, signed URL |
 | `UsageData` | Account-level usage from `getUsage()`: credits info, per-service activity counts, storage metrics, subscription details |
 | `UsageBlock` | Per-call usage returned when `include_usage: true`: `charges[]`, `total_credits`, `credits_remaining_after`, `waived`, plus `charge_for(service_type)` and `analysis_tokens` accessors |
@@ -1393,6 +1449,14 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `LiveTranscriptSegment` | A final sentence of a LIVE transcription: `seq`, `start`, `end`, `text`, `language`, `speaker`, `timestamp` as a `Date`. The sentences of a YouTube session |
 | `TikTokLiveTranscriptSegment` | A `LiveTranscriptSegment` of a TikTok session |
 | `TweetStatement` | Structured X/Twitter claim analysis, topics, entities, tone, intent, and source text; with `include_scenes`, `frames_analyzed` and `scenes_error` |
+
+## What's new in 4.2.0
+
+*2026-12-13*
+
+- **[Snapchat](#10f-snapchat-search-hashtags-topics-trending-places-profiles-one-video-sync):** seven calls, right away and without AI. `searchSnapchat({ query, country? })` (Spotlight videos, profiles, places and related hashtags), `getSnapchatHashtagVideos({ hashtag })`, `getSnapchatTopicVideos({ topic })`, `getSnapchatTrendingVideos({ country?, max_results?, cursor? })` (a country's feed, page by page), `getSnapchatPlaceSnaps({ place })`, `getSnapchatProfile({ username, include_snaps? })` and `getSnapchatVideo({ url })`. All accept `include_usage`. New types: `SnapchatVideo`, `SnapchatProfile`, `SnapchatProfileResult`, `SnapchatPlace`, `SnapchatPlaceSnap`, `SnapchatStory`, `SnapchatSnap` and one request and result type per call.
+- `NotFoundError` now also covers `hashtag_not_found`, `topic_not_found`, `place_not_found`, `profile_not_found` and `video_not_found`; `ServerError` covers `snapchat_unavailable` (502).
+- `openapi.json` copied from the API.
 
 ## What's new in 4.1.0
 
