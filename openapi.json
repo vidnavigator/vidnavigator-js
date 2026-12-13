@@ -5068,6 +5068,1140 @@
         }
       }
     },
+    "/snapchat/search": {
+      "post": {
+        "summary": "Search Snapchat",
+        "description": "Search Snapchat by keyword, as snapchat.com's search shows it to a visitor from `country`, without AI: Spotlight videos (`SnapchatVideo`, about 20), public profiles, places and related hashtags. One page per search: Snapchat's web search has no next page.\n\nA place found here goes to `/snapchat/geo/search`, a profile to `/snapchat/profile`, a hashtag to `/snapchat/hashtag`.",
+        "operationId": "searchSnapchat",
+        "tags": [
+          "Search"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "description": "Words to search.",
+                    "example": "football"
+                  },
+                  "country": {
+                    "type": "string",
+                    "default": "FR",
+                    "example": "US",
+                    "description": "Country whose Snapchat results you get (ISO 3166-1 alpha-2, lowercase or uppercase). Default `FR`."
+                  },
+                  "include_usage": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, the response includes the `usage` block of this request."
+                  }
+                },
+                "required": [
+                  "query"
+                ]
+              },
+              "example": {
+                "query": "football"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The videos, profiles, places and topics Snapchat finds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "query": {
+                          "type": "string"
+                        },
+                        "country": {
+                          "type": "string",
+                          "description": "Country of the results (ISO 3166-1 alpha-2, uppercase)."
+                        },
+                        "videos": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SnapchatVideo"
+                          }
+                        },
+                        "profiles": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SnapchatProfileResult"
+                          }
+                        },
+                        "places": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SnapchatPlace"
+                          }
+                        },
+                        "related_hashtags": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Related hashtags, as `/snapchat/hashtag` takes them."
+                        },
+                        "total_found": {
+                          "type": "integer",
+                          "description": "Number of videos in this answer."
+                        }
+                      }
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccessDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "502": {
+            "description": "Snapchat did not answer. Retry later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "snapchat_unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/snapchat/hashtag": {
+      "post": {
+        "summary": "List a Snapchat hashtag's videos",
+        "description": "The Spotlight videos on a Snapchat hashtag's page (about 30), without AI.\n\nSnapchat makes a page for some hashtags only: for the others the answer is `404 hashtag_not_found`, and `/snapchat/search` with the same word finds their videos.",
+        "operationId": "listSnapchatHashtag",
+        "tags": [
+          "Search"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "hashtag": {
+                    "type": "string",
+                    "description": "One hashtag, with or without its `#`.",
+                    "example": "football"
+                  },
+                  "include_usage": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, the response includes the `usage` block of this request."
+                  }
+                },
+                "required": [
+                  "hashtag"
+                ]
+              },
+              "example": {
+                "hashtag": "football"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The hashtag's videos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "hashtag": {
+                          "type": "string"
+                        },
+                        "videos": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SnapchatVideo"
+                          }
+                        },
+                        "related_topics": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Related topics, as `/snapchat/topic` takes them."
+                        },
+                        "total_found": {
+                          "type": "integer",
+                          "description": "Number of videos in this answer."
+                        }
+                      }
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccessDenied"
+          },
+          "404": {
+            "description": "Snapchat has no page for this hashtag.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "hashtag_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "502": {
+            "description": "Snapchat did not answer. Retry later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "snapchat_unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/snapchat/topic": {
+      "post": {
+        "summary": "List a Snapchat topic's videos",
+        "description": "The Spotlight videos on a Snapchat topic's page (about 20 to 25) and the topics Snapchat relates to it, without AI.\n\n`topic` takes words (`real madrid`), the topic as written in its address (`real-madrid`) or its URL (`https://www.snapchat.com/topic/real-madrid`).",
+        "operationId": "listSnapchatTopic",
+        "tags": [
+          "Search"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "topic": {
+                    "type": "string",
+                    "description": "The topic: words, slug or URL.",
+                    "example": "real madrid"
+                  },
+                  "include_usage": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, the response includes the `usage` block of this request."
+                  }
+                },
+                "required": [
+                  "topic"
+                ]
+              },
+              "example": {
+                "topic": "real madrid"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The topic's videos and related topics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "topic": {
+                          "type": "string",
+                          "description": "The topic as Snapchat writes it in its address.",
+                          "example": "real-madrid"
+                        },
+                        "videos": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SnapchatVideo"
+                          }
+                        },
+                        "related_topics": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Related topics, as `/snapchat/topic` takes them."
+                        },
+                        "total_found": {
+                          "type": "integer",
+                          "description": "Number of videos in this answer."
+                        }
+                      }
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccessDenied"
+          },
+          "404": {
+            "description": "Snapchat has no page for this topic.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "topic_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "502": {
+            "description": "Snapchat did not answer. Retry later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "snapchat_unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/snapchat/trending": {
+      "post": {
+        "summary": "List trending Snapchat videos",
+        "description": "Snapchat's Spotlight feed for a country: the videos Snapchat recommends there now, without AI.\n\nUp to 100 videos per call (`max_results`, default 20). `data.next_cursor` gets the next videos: send it back as `cursor`; it is `null` at the end of the feed, or after about 1,000 videos.\n\nThe feed gives no duration, keywords or blocked countries; `/snapchat/video` gives them for one video.",
+        "operationId": "listSnapchatTrending",
+        "tags": [
+          "Search"
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "country": {
+                    "type": "string",
+                    "description": "The country of the feed (ISO 3166-1 alpha-2).",
+                    "example": "US"
+                  },
+                  "max_results": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "default": 20,
+                    "description": "Number of videos to return."
+                  },
+                  "cursor": {
+                    "type": "string",
+                    "description": "The `next_cursor` of the previous call, for the next videos. The country travels in it."
+                  },
+                  "include_usage": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, the response includes the `usage` block of this request."
+                  }
+                }
+              },
+              "example": {
+                "country": "US",
+                "max_results": 20
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The feed's videos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "country": {
+                          "type": "string",
+                          "example": "US"
+                        },
+                        "videos": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SnapchatVideo"
+                          }
+                        },
+                        "total_found": {
+                          "type": "integer",
+                          "description": "Number of videos in this answer."
+                        },
+                        "next_cursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Send it as `cursor` for the next videos; `null` at the end."
+                        }
+                      }
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccessDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "502": {
+            "description": "Snapchat did not answer. Retry later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "snapchat_unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/snapchat/geo/search": {
+      "post": {
+        "summary": "List the latest public snaps of a place",
+        "description": "The latest public snaps posted at a place (a city, a district, a landmark), as the place's page on Snapchat shows them, without AI: usually 20 to 30 snaps of the last hours for a big city, older ones for a quieter place, none for some regions. Snapchat refreshes a place's page about once an hour.\n\n`place` takes the place's name (the first place Snapchat finds for it; the others are in `data.other_places`), its page URL (`https://www.snapchat.com/place/london/7b4cd632-bdc8-11e8-a7a8-d3166d151928`) or its ID. `/snapchat/search` finds places too.\n\nSnapchat gives the place's position, not the snaps'.",
+        "operationId": "searchSnapchatPlace",
+        "tags": [
+          "Search"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "place": {
+                    "type": "string",
+                    "description": "The place: name, page URL or ID.",
+                    "example": "London"
+                  },
+                  "include_usage": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, the response includes the `usage` block of this request."
+                  }
+                },
+                "required": [
+                  "place"
+                ]
+              },
+              "example": {
+                "place": "London"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The place and its latest snaps, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "place": {
+                          "$ref": "#/components/schemas/SnapchatPlace"
+                        },
+                        "snaps": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SnapchatPlaceSnap"
+                          }
+                        },
+                        "other_places": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SnapchatPlace"
+                          },
+                          "description": "Other places the name matches."
+                        },
+                        "total_found": {
+                          "type": "integer",
+                          "description": "Number of snaps in this answer."
+                        }
+                      }
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccessDenied"
+          },
+          "404": {
+            "description": "No Snapchat place matches.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "place_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "502": {
+            "description": "Snapchat did not answer. Retry later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "snapchat_unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/snapchat/profile": {
+      "post": {
+        "summary": "Get a public Snapchat profile",
+        "description": "A public Snapchat profile (a creator, a public figure, a business), without AI: its details, its Spotlight videos, its current story and its highlights (stories saved on the profile).\n\nWith `include_snaps`, the story and each highlight come with their snaps: the address of each image and video.",
+        "operationId": "getSnapchatProfile",
+        "tags": [
+          "Search"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "username": {
+                    "type": "string",
+                    "description": "The username, `@username` or the profile's URL (`https://www.snapchat.com/@username`).",
+                    "example": "example_user"
+                  },
+                  "include_snaps": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Give the snaps of the story and of each highlight."
+                  },
+                  "include_usage": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, the response includes the `usage` block of this request."
+                  }
+                },
+                "required": [
+                  "username"
+                ]
+              },
+              "example": {
+                "username": "example_user"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The profile.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "profile": {
+                          "$ref": "#/components/schemas/SnapchatProfile"
+                        },
+                        "spotlights": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SnapchatVideo"
+                          }
+                        },
+                        "story": {
+                          "allOf": [
+                            {
+                              "$ref": "#/components/schemas/SnapchatStory"
+                            }
+                          ],
+                          "nullable": true,
+                          "description": "The current story; `null` when there is none."
+                        },
+                        "highlights": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SnapchatStory"
+                          }
+                        }
+                      }
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccessDenied"
+          },
+          "404": {
+            "description": "No public Snapchat profile at this username.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "profile_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "502": {
+            "description": "Snapchat did not answer. Retry later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "snapchat_unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/snapchat/video": {
+      "post": {
+        "summary": "Get a Snapchat Spotlight video",
+        "description": "One Spotlight video's details, without AI: title, the creator's caption, Snapchat's description, date, length, counts, creator, the address of the video file and, when Snapchat made one, of its transcript.\n\n`url` takes a Spotlight link (`https://www.snapchat.com/spotlight/...`, `https://www.snapchat.com/@username/spotlight/...`) or a share link that leads to one.",
+        "operationId": "getSnapchatVideo",
+        "tags": [
+          "Search"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "The Spotlight's link.",
+                    "example": "https://www.snapchat.com/@example_user/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYZXhhbXBsZQGaAAAAAAGaAAAAAAAAAAAAAQ"
+                  },
+                  "include_usage": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, the response includes the `usage` block of this request."
+                  }
+                },
+                "required": [
+                  "url"
+                ]
+              },
+              "example": {
+                "url": "https://www.snapchat.com/@example_user/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYZXhhbXBsZQGaAAAAAAGaAAAAAAAAAAAAAQ"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The video.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "video": {
+                          "$ref": "#/components/schemas/SnapchatVideo"
+                        }
+                      }
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccessDenied"
+          },
+          "404": {
+            "description": "No Snapchat Spotlight at this address.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "video_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "502": {
+            "description": "Snapchat did not answer. Retry later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "snapchat_unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/tweet/statement": {
       "post": {
         "summary": "Extract structured claim from an X/Twitter tweet",
@@ -12431,6 +13565,416 @@
             "description": "The author's badges in this chat: the channel's owner, a moderator, a paying member, a verified channel."
           }
         }
+      },
+      "SnapchatVideo": {
+        "type": "object",
+        "description": "A Snapchat Spotlight video as Snapchat lists it: no AI analysis, no transcription. A field Snapchat does not give for a video is left out.",
+        "required": [
+          "id",
+          "url"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Spotlight ID.",
+            "example": "W7_EDlXWTBiXAEEniNoMPwAAYZXhhbXBsZQGaAAAAAAGaAAAAAAAAAAAAAQ"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "example": "https://www.snapchat.com/@example_user/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYZXhhbXBsZQGaAAAAAAGaAAAAAAAAAAAAAQ"
+          },
+          "title": {
+            "type": "string",
+            "description": "The title Snapchat shows for the video. Snapchat writes most titles itself, from what the video shows.",
+            "example": "Last-minute winner from the stands"
+          },
+          "description": {
+            "type": "string",
+            "description": "Snapchat's description of the video, written from what the video shows."
+          },
+          "caption": {
+            "type": "string",
+            "description": "The creator's own caption, when there is one.",
+            "example": "what a run #football"
+          },
+          "thumbnail": {
+            "type": "string",
+            "format": "uri"
+          },
+          "video_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Address of the video file (MP4). It opens without a cookie or a header; use it soon after the call, as Snapchat may change it."
+          },
+          "duration": {
+            "type": "integer",
+            "description": "Length in seconds.",
+            "example": 9
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the video was posted.",
+            "example": "2026-08-29T11:24:58.205Z"
+          },
+          "views": {
+            "type": "integer",
+            "example": 635649
+          },
+          "likes": {
+            "type": "integer",
+            "example": 61370
+          },
+          "comments": {
+            "type": "integer",
+            "example": 212
+          },
+          "shares": {
+            "type": "integer",
+            "example": 3479
+          },
+          "creator": {
+            "type": "string",
+            "description": "The creator's username.",
+            "example": "example_user"
+          },
+          "creator_name": {
+            "type": "string",
+            "description": "The creator's display name.",
+            "example": "Example User"
+          },
+          "creator_url": {
+            "type": "string",
+            "format": "uri",
+            "example": "https://www.snapchat.com/@example_user"
+          },
+          "hashtags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Hashtags of the caption or the title, without the `#`."
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Snapchat's keywords for the video: topics and hashtags."
+          },
+          "blocked_countries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Countries where Snapchat does not show the video (ISO 3166-1 alpha-2 codes)."
+          },
+          "transcript_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Address of the WebVTT transcript Snapchat made of the video, for the few videos that have one. `/transcript` gives the transcript of any Spotlight."
+          },
+          "width": {
+            "type": "integer",
+            "example": 540
+          },
+          "height": {
+            "type": "integer",
+            "example": 960
+          }
+        }
+      },
+      "SnapchatProfileResult": {
+        "type": "object",
+        "description": "A public profile found by a Snapchat search.",
+        "required": [
+          "username",
+          "url"
+        ],
+        "properties": {
+          "username": {
+            "type": "string",
+            "example": "example_user"
+          },
+          "display_name": {
+            "type": "string",
+            "example": "Example User"
+          },
+          "description": {
+            "type": "string",
+            "description": "The profile's bio."
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "example": "https://www.snapchat.com/@example_user"
+          },
+          "thumbnail": {
+            "type": "string",
+            "format": "uri",
+            "description": "Profile picture."
+          },
+          "subscriber_count": {
+            "type": "integer",
+            "example": 60828
+          },
+          "is_official": {
+            "type": "boolean",
+            "description": "Snapchat marks the account as official."
+          },
+          "has_story": {
+            "type": "boolean",
+            "description": "The profile has a story to watch now."
+          }
+        }
+      },
+      "SnapchatPlace": {
+        "type": "object",
+        "description": "A place on Snapchat: a city, a region, a district, a landmark, a venue. A search gives its id, name, address and url; `/snapchat/geo/search` gives all its fields.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Snapchat's place ID.",
+            "example": "7b4cd632-bdc8-11e8-a7a8-d3166d151928"
+          },
+          "name": {
+            "type": "string",
+            "example": "London"
+          },
+          "category": {
+            "type": "string",
+            "example": "City"
+          },
+          "address": {
+            "type": "string",
+            "example": "London, England"
+          },
+          "locality": {
+            "type": "string",
+            "example": "London"
+          },
+          "region": {
+            "type": "string",
+            "example": "England"
+          },
+          "country": {
+            "type": "string",
+            "example": "UK"
+          },
+          "latitude": {
+            "type": "number",
+            "description": "The place's own position (its center).",
+            "example": 51.5005
+          },
+          "longitude": {
+            "type": "number",
+            "example": -0.1094
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "example": "https://www.snapchat.com/place/london/7b4cd632-bdc8-11e8-a7a8-d3166d151928"
+          }
+        }
+      },
+      "SnapchatPlaceSnap": {
+        "type": "object",
+        "description": "A public snap posted at a place. Snapchat gives no position for a snap, only the place's.",
+        "required": [
+          "id",
+          "is_spotlight"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Snap ID."
+          },
+          "is_spotlight": {
+            "type": "boolean",
+            "description": "A Spotlight video: it has a `url`, for `/snapchat/video` and `/transcript`."
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "The Spotlight's page. Spotlights only."
+          },
+          "thumbnail": {
+            "type": "string",
+            "format": "uri"
+          },
+          "video_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Address of the video file (MP4)."
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the snap was posted.",
+            "example": "2026-12-11T20:02:06.160Z"
+          },
+          "creator": {
+            "type": "string",
+            "description": "The username of who posted it."
+          },
+          "creator_name": {
+            "type": "string"
+          },
+          "creator_url": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      },
+      "SnapchatProfile": {
+        "type": "object",
+        "description": "A public Snapchat profile, as its page shows it.",
+        "required": [
+          "username",
+          "url"
+        ],
+        "properties": {
+          "username": {
+            "type": "string",
+            "example": "example_user"
+          },
+          "display_name": {
+            "type": "string",
+            "example": "Example User"
+          },
+          "bio": {
+            "type": "string"
+          },
+          "website": {
+            "type": "string",
+            "format": "uri"
+          },
+          "address": {
+            "type": "string",
+            "description": "The location written on the profile by its owner.",
+            "example": "NYC"
+          },
+          "profile_picture": {
+            "type": "string",
+            "format": "uri"
+          },
+          "hero_image": {
+            "type": "string",
+            "format": "uri",
+            "description": "The profile's cover image."
+          },
+          "badge": {
+            "type": "string",
+            "description": "`star` for a Snap Star.",
+            "example": "star"
+          },
+          "subscriber_count": {
+            "type": "integer",
+            "example": 624100
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "example": "https://www.snapchat.com/@example_user"
+          },
+          "has_story": {
+            "type": "boolean",
+            "description": "The profile has a story to watch now (`data.story`)."
+          },
+          "related_accounts": {
+            "type": "array",
+            "description": "Profiles Snapchat shows as related.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "username": {
+                  "type": "string"
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
+          }
+        }
+      },
+      "SnapchatSnap": {
+        "type": "object",
+        "description": "One snap of a story or a highlight.",
+        "required": [
+          "id",
+          "media_url"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Snap ID."
+          },
+          "type": {
+            "type": "string",
+            "description": "`video` or `image`.",
+            "example": "video"
+          },
+          "media_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Address of the video file or the image."
+          },
+          "duration_ms": {
+            "type": "integer",
+            "description": "How long an image is shown, in milliseconds.",
+            "example": 6000
+          }
+        }
+      },
+      "SnapchatStory": {
+        "type": "object",
+        "description": "A profile's current story, or one of its highlights (a story the creator saved on the profile).",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "description": "The highlight's title, when it has one."
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "thumbnail": {
+            "type": "string",
+            "format": "uri"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When its latest snap was posted."
+          },
+          "snap_count": {
+            "type": "integer",
+            "description": "Number of snaps.",
+            "example": 39
+          },
+          "snaps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SnapchatSnap"
+            },
+            "description": "The snaps, oldest first. With `include_snaps` only."
+          }
+        }
       }
     },
     "responses": {
@@ -12924,7 +14468,7 @@
     },
     {
       "name": "Search",
-      "description": "Search TikTok videos and LIVE rooms by keyword, list a TikTok profile's videos, and search YouTube"
+      "description": "Search TikTok videos and LIVE rooms by keyword, list a TikTok profile's videos, search YouTube, and search Snapchat: keywords, hashtags, topics, trending videos, places and public profiles"
     },
     {
       "name": "X posts",

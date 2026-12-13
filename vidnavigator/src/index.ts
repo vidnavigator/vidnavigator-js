@@ -91,6 +91,30 @@ import {
   YouTubeLiveInfoResult,
   YouTubeLiveInfoResultJSON,
   youtubeLiveInfoResultFromJSON,
+  SnapchatSearchRequest,
+  SnapchatSearchResult,
+  SnapchatHashtagRequest,
+  SnapchatHashtagResult,
+  SnapchatTopicRequest,
+  SnapchatTopicResult,
+  SnapchatTrendingRequest,
+  SnapchatTrendingResult,
+  SnapchatPlaceRequest,
+  SnapchatPlaceResult,
+  SnapchatProfileRequest,
+  SnapchatProfileResultData,
+  SnapchatVideoRequest,
+  SnapchatVideoResult,
+  SnapchatVideoJSON,
+  SnapchatProfileResult,
+  SnapchatPlace,
+  SnapchatPlaceSnapJSON,
+  SnapchatProfile,
+  SnapchatStoryJSON,
+  snapchatVideoFromJSON,
+  snapchatVideosFromJSON,
+  snapchatPlaceSnapFromJSON,
+  snapchatStoryFromJSON,
 } from './models';
 import { VidNavigatorError, PaymentRequiredError } from './errors';
 import { buildApiError } from './http';
@@ -105,7 +129,7 @@ export type { FetchLike, FetchLikeResponse, FetchLikeReader } from './sse';
 export type { TaskStatus, PollableTask, PollOptions, JobOperation, SubmitOptions, RunOptions, JobInfo } from './jobs';
 
 /** SDK version (keep in sync with package.json) */
-export const SDK_VERSION = '4.1.0';
+export const SDK_VERSION = '4.2.0';
 
 /**
  * A LIVE room, and the start of a LIVE transcription (TikTok or YouTube), usually answer in 1-5 s,
@@ -2099,6 +2123,197 @@ export class VidNavigatorClient {
     );
     const result = youtubeLiveInfoResultFromJSON(response.data);
     if (response.usage) result.usage = UsageBlock.fromJSON(response.usage);
+    return result;
+  }
+
+  // --- Snapchat, without AI: every call answers at once ---
+
+  /** Posts one Snapchat body and returns the `data` of the answer with its `usage`, when asked. */
+  private async snapchatCall<D extends object>(
+    path: string,
+    payload: object
+  ): Promise<{ data: D; usage?: UsageBlock }> {
+    const response = await this.request<ApiSuccessResponse<D>>('POST', path, payload);
+    return { data: response.data, usage: response.usage ? UsageBlock.fromJSON(response.usage) : undefined };
+  }
+
+  /**
+   * Search Snapchat by keyword, as snapchat.com's search shows it to a visitor from `country`
+   * (ISO 3166-1 alpha-2, lowercase or uppercase, default `FR`), without AI: Spotlight videos
+   * (about 20), public profiles, places and related hashtags. One page per search: there is no
+   * next page. A place found here goes to `getSnapchatPlaceSnaps()`, a profile to
+   * `getSnapchatProfile()`, a hashtag to `getSnapchatHashtagVideos()`.
+   *
+   * Throws `BadRequestError` for an invalid parameter; `ServerError` with `error_code`
+   * `snapchat_unavailable` (HTTP 502) when Snapchat did not answer: retry later.
+   */
+  async searchSnapchat(payload: SnapchatSearchRequest): Promise<SnapchatSearchResult> {
+    const { data, usage } = await this.snapchatCall<{
+      query: string;
+      country: string;
+      videos?: SnapchatVideoJSON[];
+      profiles?: SnapchatProfileResult[];
+      places?: SnapchatPlace[];
+      related_hashtags?: string[];
+      total_found?: number;
+    }>('/snapchat/search', payload);
+    const result: SnapchatSearchResult = {
+      query: data.query,
+      country: data.country,
+      videos: snapchatVideosFromJSON(data.videos),
+      profiles: data.profiles ?? [],
+      places: data.places ?? [],
+      related_hashtags: data.related_hashtags ?? [],
+      total_found: data.total_found ?? 0,
+    };
+    if (usage) result.usage = usage;
+    return result;
+  }
+
+  /**
+   * The Spotlight videos on a Snapchat hashtag's page (about 30), without AI. `hashtag` is one
+   * hashtag, with or without its `#`.
+   *
+   * Snapchat makes a page for some hashtags only: for the others it throws `NotFoundError`
+   * (`error_code` `hashtag_not_found`), and `searchSnapchat()` with the same word finds their
+   * videos. `ServerError` with `error_code` `snapchat_unavailable` (HTTP 502): retry later.
+   */
+  async getSnapchatHashtagVideos(payload: SnapchatHashtagRequest): Promise<SnapchatHashtagResult> {
+    const { data, usage } = await this.snapchatCall<{
+      hashtag: string;
+      videos?: SnapchatVideoJSON[];
+      related_topics?: string[];
+      total_found?: number;
+    }>('/snapchat/hashtag', payload);
+    const result: SnapchatHashtagResult = {
+      hashtag: data.hashtag,
+      videos: snapchatVideosFromJSON(data.videos),
+      related_topics: data.related_topics ?? [],
+      total_found: data.total_found ?? 0,
+    };
+    if (usage) result.usage = usage;
+    return result;
+  }
+
+  /**
+   * The Spotlight videos on a Snapchat topic's page (about 20 to 25) and the topics Snapchat
+   * relates to it, without AI. `topic` takes words (`real madrid`), the topic as written in its
+   * address (`real-madrid`) or its URL (`https://www.snapchat.com/topic/real-madrid`).
+   *
+   * Throws `NotFoundError` (`error_code` `topic_not_found`) when there is no such topic;
+   * `ServerError` with `error_code` `snapchat_unavailable` (HTTP 502): retry later.
+   */
+  async getSnapchatTopicVideos(payload: SnapchatTopicRequest): Promise<SnapchatTopicResult> {
+    const { data, usage } = await this.snapchatCall<{
+      topic: string;
+      videos?: SnapchatVideoJSON[];
+      related_topics?: string[];
+      total_found?: number;
+    }>('/snapchat/topic', payload);
+    const result: SnapchatTopicResult = {
+      topic: data.topic,
+      videos: snapchatVideosFromJSON(data.videos),
+      related_topics: data.related_topics ?? [],
+      total_found: data.total_found ?? 0,
+    };
+    if (usage) result.usage = usage;
+    return result;
+  }
+
+  /**
+   * Snapchat's Spotlight feed for a country (`country`, default `US`): the videos Snapchat
+   * recommends there now, without AI. Up to 100 videos per call (`max_results`, default 20).
+   * `next_cursor` gets the next videos: send it back as `cursor`; it is `null` at the end of the
+   * feed, or after about 1,000 videos. The feed gives no duration, keywords or blocked countries:
+   * `getSnapchatVideo()` gives them for one video.
+   *
+   * Throws `BadRequestError` for an invalid parameter; `ServerError` with `error_code`
+   * `snapchat_unavailable` (HTTP 502): retry later.
+   */
+  async getSnapchatTrendingVideos(payload: SnapchatTrendingRequest = {}): Promise<SnapchatTrendingResult> {
+    const { data, usage } = await this.snapchatCall<{
+      country: string;
+      videos?: SnapchatVideoJSON[];
+      total_found?: number;
+      next_cursor?: string | null;
+    }>('/snapchat/trending', payload);
+    const result: SnapchatTrendingResult = {
+      country: data.country,
+      videos: snapchatVideosFromJSON(data.videos),
+      total_found: data.total_found ?? 0,
+      next_cursor: data.next_cursor ?? null,
+    };
+    if (usage) result.usage = usage;
+    return result;
+  }
+
+  /**
+   * The latest public snaps posted at a place (a city, a district, a landmark), as the place's
+   * page on Snapchat shows them, without AI: usually 20 to 30 snaps of the last hours for a big
+   * city, older ones for a quieter place, none for some regions. Snapchat refreshes a place's page
+   * about once an hour. `place` takes the place's name (the first place Snapchat finds for it; the
+   * others are in `other_places`), its page URL or its ID; `searchSnapchat()` finds places too.
+   * Snapchat gives the place's position, not the snaps'.
+   *
+   * Throws `NotFoundError` (`error_code` `place_not_found`) when there is no such place;
+   * `ServerError` with `error_code` `snapchat_unavailable` (HTTP 502): retry later.
+   */
+  async getSnapchatPlaceSnaps(payload: SnapchatPlaceRequest): Promise<SnapchatPlaceResult> {
+    const { data, usage } = await this.snapchatCall<{
+      place: SnapchatPlace;
+      snaps?: SnapchatPlaceSnapJSON[];
+      other_places?: SnapchatPlace[];
+      total_found?: number;
+    }>('/snapchat/geo/search', payload);
+    const result: SnapchatPlaceResult = {
+      place: data.place,
+      snaps: (data.snaps ?? []).map(snapchatPlaceSnapFromJSON),
+      other_places: data.other_places ?? [],
+      total_found: data.total_found ?? 0,
+    };
+    if (usage) result.usage = usage;
+    return result;
+  }
+
+  /**
+   * A public Snapchat profile (a creator, a public figure, a business), without AI: its details,
+   * its Spotlight videos, its current story and its highlights (stories saved on the profile).
+   * `username` takes the username, `@username` or the profile's URL. With `include_snaps: true`,
+   * the story and each highlight come with their snaps: the address of each image and video.
+   *
+   * Throws `NotFoundError` (`error_code` `profile_not_found`) when there is no such profile;
+   * `ServerError` with `error_code` `snapchat_unavailable` (HTTP 502): retry later.
+   */
+  async getSnapchatProfile(payload: SnapchatProfileRequest): Promise<SnapchatProfileResultData> {
+    const { data, usage } = await this.snapchatCall<{
+      profile: SnapchatProfile;
+      spotlights?: SnapchatVideoJSON[];
+      story?: SnapchatStoryJSON | null;
+      highlights?: SnapchatStoryJSON[];
+    }>('/snapchat/profile', payload);
+    const result: SnapchatProfileResultData = {
+      profile: data.profile,
+      spotlights: snapchatVideosFromJSON(data.spotlights),
+      story: data.story ? snapchatStoryFromJSON(data.story) : null,
+      highlights: (data.highlights ?? []).map(snapchatStoryFromJSON),
+    };
+    if (usage) result.usage = usage;
+    return result;
+  }
+
+  /**
+   * One Spotlight video's details, without AI: title, the creator's caption, Snapchat's
+   * description, date, length, counts, creator, the address of the video file and, when Snapchat
+   * made one, of its transcript. `url` takes a Spotlight link or a share link that leads to one.
+   *
+   * Throws `NotFoundError` (`error_code` `video_not_found`) when the video does not exist,
+   * `BadRequestError` (`invalid_url`) when the link is not a Spotlight link; `ServerError` with
+   * `error_code` `snapchat_unavailable` (HTTP 502): retry later.
+   */
+  async getSnapchatVideo(payload: SnapchatVideoRequest): Promise<SnapchatVideoResult> {
+    const { data, usage } = await this.snapchatCall<{ video: SnapchatVideoJSON }>('/snapchat/video', payload);
+    const result: SnapchatVideoResult = { video: snapchatVideoFromJSON(data.video) };
+    if (usage) result.usage = usage;
     return result;
   }
 

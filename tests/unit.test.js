@@ -818,6 +818,8 @@ const YT_COMMENTS_JSON = [
     'stopYouTubeLiveTranscription', 'streamYouTubeLiveTranscriptionEvents',
     'getTranscript', 'searchYouTube',
     'listYouTubeSearch', 'listYouTubeLive', 'listYouTubeChannelVideos', 'getYouTubeLiveInfo',
+    'searchSnapchat', 'getSnapchatHashtagVideos', 'getSnapchatTopicVideos', 'getSnapchatTrendingVideos',
+    'getSnapchatPlaceSnaps', 'getSnapchatProfile', 'getSnapchatVideo',
     'searchFiles',
     'getUsage', 'healthCheck',
   ];
@@ -3538,6 +3540,117 @@ async function runYouTubeLiveInfoTests() {
   assert(seen[0] === 60000 && seen[1] === 300000 && seen[2] === undefined, `getYouTubeLiveInfo timeout raised, never lowered (${seen})`);
 }
 
+// --- Snapchat, without AI ---
+async function runSnapchatTests() {
+  const client = new sdk.VidNavigatorClient({ apiKey: 'test-key' });
+  const http = makeHttpStub(client);
+  const sentBody = () => {
+    const data = http.last().data;
+    return typeof data === 'string' ? JSON.parse(data) : data;
+  };
+  const usage = { charges: [{ service_type: 'snapchat_request', quantity: 1, credits: 0.001 }], total_credits: 0.001 };
+  const video = {
+    id: 'W7_EDl', url: 'https://www.snapchat.com/@example_user/spotlight/W7_EDl', title: 'A run', duration: 9,
+    published_at: '2026-08-29T11:24:58.205Z', views: 635649, likes: 61370, creator: 'example_user', hashtags: ['football'],
+  };
+  const place = { id: 'pl-1', name: 'London', country: 'GB', latitude: 51.5, longitude: -0.12, url: 'https://www.snapchat.com/place/london/pl-1' };
+  const sent = (path, body) => {
+    const call = http.last();
+    assert(call.method === 'POST' && call.url === path, `${path} is posted`);
+    assert(JSON.stringify(sentBody()) === JSON.stringify(body), `${path} sends only the given fields (${JSON.stringify(sentBody())})`);
+  };
+
+  // search
+  http.on('POST /snapchat/search', [200, { status: 'success', data: {
+    query: 'football', country: 'US', videos: [video],
+    profiles: [{ username: 'example_user', url: 'https://www.snapchat.com/@example_user', is_official: false }],
+    places: [place], related_hashtags: ['soccer'], total_found: 1,
+  }, usage }]);
+  const found = await client.searchSnapchat({ query: 'football', country: 'us', include_usage: true });
+  sent('/snapchat/search', { query: 'football', country: 'us', include_usage: true });
+  assert(found.country === 'US' && found.total_found === 1 && found.related_hashtags[0] === 'soccer', 'searchSnapchat query / country / hashtags');
+  assert(found.videos[0].published_at instanceof Date && found.videos[0].published_at.toISOString() === '2026-08-29T11:24:58.205Z', 'SnapchatVideo published_at is a Date');
+  assert(found.videos[0].views === 635649 && found.videos[0].creator === 'example_user' && found.videos[0].caption === undefined, 'SnapchatVideo fields; absent stays absent');
+  assert(found.profiles[0].username === 'example_user' && found.places[0].id === 'pl-1', 'searchSnapchat profiles and places');
+  assert(found.usage instanceof sdk.UsageBlock && found.usage.total_credits === 0.001, 'searchSnapchat usage');
+  http.on('POST /snapchat/search', [200, { status: 'success', data: { query: 'x', country: 'FR', total_found: 0 } }]);
+  const empty = await client.searchSnapchat({ query: 'x' });
+  sent('/snapchat/search', { query: 'x' });
+  assert(empty.videos.length === 0 && empty.profiles.length === 0 && empty.places.length === 0 && empty.related_hashtags.length === 0 && empty.usage === undefined, 'searchSnapchat: empty lists, no usage when not asked');
+
+  // hashtag, topic
+  http.on('POST /snapchat/hashtag', [200, { status: 'success', data: { hashtag: 'football', videos: [video], related_topics: ['real-madrid'], total_found: 1 } }]);
+  const tag = await client.getSnapchatHashtagVideos({ hashtag: '#football' });
+  sent('/snapchat/hashtag', { hashtag: '#football' });
+  assert(tag.hashtag === 'football' && tag.videos.length === 1 && tag.related_topics[0] === 'real-madrid', 'getSnapchatHashtagVideos result');
+  http.on('POST /snapchat/topic', [200, { status: 'success', data: { topic: 'real-madrid', videos: [video], related_topics: [], total_found: 1 } }]);
+  const topic = await client.getSnapchatTopicVideos({ topic: 'real madrid' });
+  sent('/snapchat/topic', { topic: 'real madrid' });
+  assert(topic.topic === 'real-madrid' && topic.videos[0].id === 'W7_EDl', 'getSnapchatTopicVideos result');
+
+  // trending
+  http.on('POST /snapchat/trending', [200, { status: 'success', data: { country: 'US', videos: [video], total_found: 1, next_cursor: 'cur-2' } }]);
+  const trending = await client.getSnapchatTrendingVideos({ country: 'US', max_results: 20 });
+  sent('/snapchat/trending', { country: 'US', max_results: 20 });
+  assert(trending.next_cursor === 'cur-2' && trending.country === 'US', 'getSnapchatTrendingVideos next_cursor');
+  http.on('POST /snapchat/trending', [200, { status: 'success', data: { country: 'US', videos: [], total_found: 0, next_cursor: null } }]);
+  const last = await client.getSnapchatTrendingVideos({ cursor: 'cur-2' });
+  sent('/snapchat/trending', { cursor: 'cur-2' });
+  assert(last.next_cursor === null, 'getSnapchatTrendingVideos: next_cursor is null at the end');
+  http.on('POST /snapchat/trending', [200, { status: 'success', data: { country: 'US', videos: [], total_found: 0 } }]);
+  await client.getSnapchatTrendingVideos();
+  sent('/snapchat/trending', {});
+
+  // place
+  http.on('POST /snapchat/geo/search', [200, { status: 'success', data: {
+    place, snaps: [{ id: 's1', is_spotlight: true, url: video.url, published_at: '2026-12-13T08:00:00Z', creator: 'a' }, { id: 's2', is_spotlight: false }],
+    other_places: [{ id: 'pl-2', name: 'London, Ontario' }], total_found: 2,
+  } }]);
+  const snaps = await client.getSnapchatPlaceSnaps({ place: 'London' });
+  sent('/snapchat/geo/search', { place: 'London' });
+  assert(snaps.place.latitude === 51.5 && snaps.snaps.length === 2 && snaps.other_places[0].id === 'pl-2', 'getSnapchatPlaceSnaps result');
+  assert(snaps.snaps[0].published_at instanceof Date && snaps.snaps[1].published_at === undefined && snaps.snaps[1].is_spotlight === false, 'SnapchatPlaceSnap dates and is_spotlight');
+
+  // profile
+  http.on('POST /snapchat/profile', [200, { status: 'success', data: {
+    profile: { username: 'example_user', url: 'https://www.snapchat.com/@example_user', subscriber_count: 10, has_story: true, related_accounts: [{ username: 'b' }] },
+    spotlights: [video],
+    story: { id: 'st', snap_count: 1, published_at: '2026-12-13T08:00:00Z', snaps: [{ id: 'n1', type: 'video', media_url: 'https://cf-st.sc-cdn.net/a.mp4' }] },
+    highlights: [{ id: 'h1', title: 'Trip', snap_count: 3 }],
+  } }]);
+  const prof = await client.getSnapchatProfile({ username: 'example_user', include_snaps: true });
+  sent('/snapchat/profile', { username: 'example_user', include_snaps: true });
+  assert(prof.profile.subscriber_count === 10 && prof.spotlights.length === 1 && prof.spotlights[0].published_at instanceof Date, 'getSnapchatProfile profile and spotlights');
+  assert(prof.story.snaps[0].media_url.endsWith('a.mp4') && prof.story.published_at instanceof Date && prof.highlights[0].title === 'Trip' && prof.highlights[0].snaps === undefined, 'getSnapchatProfile story and highlights');
+  http.on('POST /snapchat/profile', [200, { status: 'success', data: { profile: { username: 'u', url: 'x' }, spotlights: [], story: null, highlights: [] } }]);
+  const nostory = await client.getSnapchatProfile({ username: 'u' });
+  sent('/snapchat/profile', { username: 'u' });
+  assert(nostory.story === null && nostory.highlights.length === 0, 'getSnapchatProfile: story is null when there is none');
+
+  // video
+  http.on('POST /snapchat/video', [200, { status: 'success', data: { video }, usage }]);
+  const one = await client.getSnapchatVideo({ url: video.url, include_usage: true });
+  sent('/snapchat/video', { url: video.url, include_usage: true });
+  assert(one.video.id === 'W7_EDl' && one.video.duration === 9 && one.usage instanceof sdk.UsageBlock, 'getSnapchatVideo result and usage');
+
+  // errors
+  const error = (code) => ({ status: 'error', error: code, message: 'No.' });
+  for (const [path, call, status, code, Cls] of [
+    ['/snapchat/hashtag', () => client.getSnapchatHashtagVideos({ hashtag: 'zz' }), 404, 'hashtag_not_found', sdk.NotFoundError],
+    ['/snapchat/topic', () => client.getSnapchatTopicVideos({ topic: 'zz' }), 404, 'topic_not_found', sdk.NotFoundError],
+    ['/snapchat/geo/search', () => client.getSnapchatPlaceSnaps({ place: 'zz' }), 404, 'place_not_found', sdk.NotFoundError],
+    ['/snapchat/profile', () => client.getSnapchatProfile({ username: 'zz' }), 404, 'profile_not_found', sdk.NotFoundError],
+    ['/snapchat/video', () => client.getSnapchatVideo({ url: 'https://www.snapchat.com/x' }), 404, 'video_not_found', sdk.NotFoundError],
+    ['/snapchat/video', () => client.getSnapchatVideo({ url: 'nope' }), 400, 'invalid_url', sdk.BadRequestError],
+    ['/snapchat/search', () => client.searchSnapchat({ query: 'a' }), 502, 'snapchat_unavailable', sdk.ServerError],
+    ['/snapchat/trending', () => client.getSnapchatTrendingVideos({}), 402, 'insufficient_credits', sdk.InsufficientCreditsError],
+  ]) {
+    http.on(`POST ${path}`, [status, error(code)]);
+    const e = await call().then(() => null, (err) => err);
+    assert(e instanceof Cls && e.status_code === status && e.error_code === code, `${path} ${status} ${code} throws ${Cls.name}`, e && `${e.name}: ${e.status_code} ${e.error_code}`);
+  }
+}
+
 async function runUsageTests() {
   const client = new sdk.VidNavigatorClient({ apiKey: 'test-key' });
   client.request = async (method, url) => {
@@ -3569,6 +3682,7 @@ runClientMethodTests()
   .then(runErrorMappingTests)
   .then(runYouTubeListTests)
   .then(runYouTubeLiveInfoTests)
+  .then(runSnapchatTests)
   .then(() => process.exit(summary()))
   .catch((e) => {
     fail('client method tests', e.stack || e.message);
