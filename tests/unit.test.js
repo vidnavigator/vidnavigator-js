@@ -3550,8 +3550,8 @@ async function runSnapchatTests() {
   };
   const usage = { charges: [{ service_type: 'snapchat_request', quantity: 1, credits: 0.001 }], total_credits: 0.001 };
   const video = {
-    id: 'W7_EDl', url: 'https://www.snapchat.com/@footbhall/spotlight/W7_EDl', title: 'A run', duration: 9,
-    published_at: '2026-08-29T11:24:58.205Z', views: 635649, likes: 61370, creator: 'footbhall', hashtags: ['football'],
+    id: 'W7_EDl', url: 'https://www.snapchat.com/@example_user/spotlight/W7_EDl', title: 'A run', duration: 9,
+    published_at: '2026-08-29T11:24:58.205Z', views: 635649, likes: 61370, creator: 'example_user', hashtags: ['football'],
   };
   const place = { id: 'pl-1', name: 'London', country: 'GB', latitude: 51.5, longitude: -0.12, url: 'https://www.snapchat.com/place/london/pl-1' };
   const sent = (path, body) => {
@@ -3563,15 +3563,15 @@ async function runSnapchatTests() {
   // search
   http.on('POST /snapchat/search', [200, { status: 'success', data: {
     query: 'football', country: 'US', videos: [video],
-    profiles: [{ username: 'footbhall', url: 'https://www.snapchat.com/@footbhall', is_official: false }],
+    profiles: [{ username: 'example_user', url: 'https://www.snapchat.com/@example_user', is_official: false }],
     places: [place], related_hashtags: ['soccer'], total_found: 1,
   }, usage }]);
   const found = await client.searchSnapchat({ query: 'football', country: 'us', include_usage: true });
   sent('/snapchat/search', { query: 'football', country: 'us', include_usage: true });
   assert(found.country === 'US' && found.total_found === 1 && found.related_hashtags[0] === 'soccer', 'searchSnapchat query / country / hashtags');
   assert(found.videos[0].published_at instanceof Date && found.videos[0].published_at.toISOString() === '2026-08-29T11:24:58.205Z', 'SnapchatVideo published_at is a Date');
-  assert(found.videos[0].views === 635649 && found.videos[0].creator === 'footbhall' && found.videos[0].caption === undefined, 'SnapchatVideo fields; absent stays absent');
-  assert(found.profiles[0].username === 'footbhall' && found.places[0].id === 'pl-1', 'searchSnapchat profiles and places');
+  assert(found.videos[0].views === 635649 && found.videos[0].creator === 'example_user' && found.videos[0].caption === undefined, 'SnapchatVideo fields; absent stays absent');
+  assert(found.profiles[0].username === 'example_user' && found.places[0].id === 'pl-1', 'searchSnapchat profiles and places');
   assert(found.usage instanceof sdk.UsageBlock && found.usage.total_credits === 0.001, 'searchSnapchat usage');
   http.on('POST /snapchat/search', [200, { status: 'success', data: { query: 'x', country: 'FR', total_found: 0 } }]);
   const empty = await client.searchSnapchat({ query: 'x' });
@@ -3613,13 +3613,13 @@ async function runSnapchatTests() {
 
   // profile
   http.on('POST /snapchat/profile', [200, { status: 'success', data: {
-    profile: { username: 'carmmieecat', url: 'https://www.snapchat.com/@carmmieecat', subscriber_count: 10, has_story: true, related_accounts: [{ username: 'b' }] },
+    profile: { username: 'example_user', url: 'https://www.snapchat.com/@example_user', subscriber_count: 10, has_story: true, related_accounts: [{ username: 'b' }] },
     spotlights: [video],
     story: { id: 'st', snap_count: 1, published_at: '2026-12-13T08:00:00Z', snaps: [{ id: 'n1', type: 'video', media_url: 'https://cf-st.sc-cdn.net/a.mp4' }] },
     highlights: [{ id: 'h1', title: 'Trip', snap_count: 3 }],
   } }]);
-  const prof = await client.getSnapchatProfile({ username: 'carmmieecat', include_snaps: true });
-  sent('/snapchat/profile', { username: 'carmmieecat', include_snaps: true });
+  const prof = await client.getSnapchatProfile({ username: 'example_user', include_snaps: true });
+  sent('/snapchat/profile', { username: 'example_user', include_snaps: true });
   assert(prof.profile.subscriber_count === 10 && prof.spotlights.length === 1 && prof.spotlights[0].published_at instanceof Date, 'getSnapchatProfile profile and spotlights');
   assert(prof.story.snaps[0].media_url.endsWith('a.mp4') && prof.story.published_at instanceof Date && prof.highlights[0].title === 'Trip' && prof.highlights[0].snaps === undefined, 'getSnapchatProfile story and highlights');
   http.on('POST /snapchat/profile', [200, { status: 'success', data: { profile: { username: 'u', url: 'x' }, spotlights: [], story: null, highlights: [] } }]);

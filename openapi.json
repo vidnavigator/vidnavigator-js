@@ -5893,7 +5893,7 @@
                   "username": {
                     "type": "string",
                     "description": "The username, `@username` or the profile's URL (`https://www.snapchat.com/@username`).",
-                    "example": "carmmieecat"
+                    "example": "example_user"
                   },
                   "include_snaps": {
                     "type": "boolean",
@@ -5911,7 +5911,7 @@
                 ]
               },
               "example": {
-                "username": "carmmieecat"
+                "username": "example_user"
               }
             }
           }
@@ -6070,7 +6070,7 @@
                     "type": "string",
                     "format": "uri",
                     "description": "The Spotlight's link.",
-                    "example": "https://www.snapchat.com/@moha-mr9/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYeGN6ZmxyY3JnAZ5paaNZAZ5paYqEAAAAAw"
+                    "example": "https://www.snapchat.com/@example_user/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYZXhhbXBsZQGaAAAAAAGaAAAAAAAAAAAAAQ"
                   },
                   "include_usage": {
                     "type": "boolean",
@@ -6083,7 +6083,7 @@
                 ]
               },
               "example": {
-                "url": "https://www.snapchat.com/@moha-mr9/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYeGN6ZmxyY3JnAZ5paaNZAZ5paYqEAAAAAw"
+                "url": "https://www.snapchat.com/@example_user/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYZXhhbXBsZQGaAAAAAAGaAAAAAAAAAAAAAQ"
               }
             }
           }
@@ -13577,17 +13577,17 @@
           "id": {
             "type": "string",
             "description": "Spotlight ID.",
-            "example": "W7_EDlXWTBiXAEEniNoMPwAAYY3Nkbm1vZG1lAaBNRAtGAaBNRAPdAAAAAQ"
+            "example": "W7_EDlXWTBiXAEEniNoMPwAAYZXhhbXBsZQGaAAAAAAGaAAAAAAAAAAAAAQ"
           },
           "url": {
             "type": "string",
             "format": "uri",
-            "example": "https://www.snapchat.com/@footbhall/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYY3Nkbm1vZG1lAaBNRAtGAaBNRAPdAAAAAQ"
+            "example": "https://www.snapchat.com/@example_user/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYZXhhbXBsZQGaAAAAAAGaAAAAAAAAAAAAAQ"
           },
           "title": {
             "type": "string",
             "description": "The title Snapchat shows for the video. Snapchat writes most titles itself, from what the video shows.",
-            "example": "Real Madrid Players Copy Cristiano Ronaldo's Celebratory Run"
+            "example": "Last-minute winner from the stands"
           },
           "description": {
             "type": "string",
@@ -13637,17 +13637,17 @@
           "creator": {
             "type": "string",
             "description": "The creator's username.",
-            "example": "footbhall"
+            "example": "example_user"
           },
           "creator_name": {
             "type": "string",
             "description": "The creator's display name.",
-            "example": "Football Edits"
+            "example": "Example User"
           },
           "creator_url": {
             "type": "string",
             "format": "uri",
-            "example": "https://www.snapchat.com/@footbhall"
+            "example": "https://www.snapchat.com/@example_user"
           },
           "hashtags": {
             "type": "array",
@@ -13695,11 +13695,11 @@
         "properties": {
           "username": {
             "type": "string",
-            "example": "footbhall"
+            "example": "example_user"
           },
           "display_name": {
             "type": "string",
-            "example": "Football Edits"
+            "example": "Example User"
           },
           "description": {
             "type": "string",
@@ -13708,7 +13708,7 @@
           "url": {
             "type": "string",
             "format": "uri",
-            "example": "https://www.snapchat.com/@footbhall"
+            "example": "https://www.snapchat.com/@example_user"
           },
           "thumbnail": {
             "type": "string",
@@ -13840,11 +13840,11 @@
         "properties": {
           "username": {
             "type": "string",
-            "example": "carmmieecat"
+            "example": "example_user"
           },
           "display_name": {
             "type": "string",
-            "example": "Carmmiee"
+            "example": "Example User"
           },
           "bio": {
             "type": "string"
@@ -13879,7 +13879,7 @@
           "url": {
             "type": "string",
             "format": "uri",
-            "example": "https://www.snapchat.com/@carmmieecat"
+            "example": "https://www.snapchat.com/@example_user"
           },
           "has_story": {
             "type": "boolean",

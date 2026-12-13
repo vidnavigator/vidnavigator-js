@@ -1102,12 +1102,12 @@ console.log(london.place.name, london.snaps.length, london.other_places.map((p) 
 
 // A public profile: details, Spotlight videos, story and highlights
 const { profile, spotlights, story, highlights } = await vn.getSnapchatProfile({
-  username: 'carmmieecat', // or '@carmmieecat', or its URL
+  username: 'example_user', // or '@example_user', or its URL
   include_snaps: true,     // the address of each snap of the story and the highlights
 });
 
 // One Spotlight video
-const { video } = await vn.getSnapchatVideo({ url: 'https://www.snapchat.com/@moha-mr9/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYeGN6ZmxyY3JnAZ5paaNZAZ5paYqEAAAAAw' });
+const { video } = await vn.getSnapchatVideo({ url: 'https://www.snapchat.com/@example_user/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYZXhhbXBsZQGaAAAAAAGaAAAAAAAAAAAAAQ' });
 console.log(video.title, video.duration, video.published_at, video.transcript_url);
 ```
 
