@@ -1,5 +1,4 @@
 import { FileInfo, FileInfoJSON } from './FileInfo';
-import { VideoInfo, VideoInfoJSON } from './VideoInfo';
 
 /** A person or a place a search result mentions. */
 export interface NamedEntity {
@@ -27,16 +26,6 @@ function toNamed<T extends { name?: string }>(values?: Array<T | string> | null)
   return values.map((value) => (typeof value === 'string' ? ({ name: value } as T) : value));
 }
 
-export interface VideoSearchResultJSON extends VideoInfoJSON, BaseSearchResult {
-  /** Names, as the API sends them. */
-  people?: Array<string | NamedEntity>;
-  places?: Array<string | NamedEntity>;
-  key_subjects?: Array<string | SearchKeySubject>;
-  timestamp?: number;
-  relevant_text?: string;
-  query_relevance?: string;
-}
-
 export interface FileSearchResultJSON extends FileInfoJSON, BaseSearchResult {
   file_url?: string;
   /** Names, as the API sends them. */
@@ -49,37 +38,8 @@ export interface FileSearchResultJSON extends FileInfoJSON, BaseSearchResult {
 }
 
 /**
- * Represents a single video result from a search query.
- */
-export class VideoSearchResult extends VideoInfo implements BaseSearchResult {
-  relevance_score?: number;
-  transcript_summary?: string;
-  people?: NamedEntity[];
-  places?: NamedEntity[];
-  key_subjects?: SearchKeySubject[];
-  timestamp?: number;
-  relevant_text?: string;
-  query_relevance?: string;
-
-  constructor(data: Partial<VideoSearchResultJSON>) {
-    super(data);
-    this.relevance_score = data.relevance_score;
-    this.transcript_summary = data.transcript_summary;
-    this.people = toNamed<NamedEntity>(data.people);
-    this.places = toNamed<NamedEntity>(data.places);
-    this.key_subjects = toNamed<SearchKeySubject>(data.key_subjects);
-    this.timestamp = data.timestamp;
-    this.relevant_text = data.relevant_text;
-    this.query_relevance = data.query_relevance;
-  }
-
-  static fromJSON(json: VideoSearchResultJSON): VideoSearchResult {
-    return new VideoSearchResult(json);
-  }
-}
-
-/**
- * Represents a single file result from a search query.
+ * Represents a single file result from a search query. (A video of `searchYouTube()` with
+ * `analyze: true` is a `YouTubeAnalyzedVideo`.)
  */
 export class FileSearchResult extends FileInfo implements BaseSearchResult {
   relevance_score?: number;

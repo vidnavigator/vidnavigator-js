@@ -20,7 +20,7 @@ The official JavaScript/TypeScript SDK for the [VidNavigator Developer API](http
 - **TikTok and YouTube LIVE transcription in real time**: what is said in a TikTok LIVE room or a YouTube live, sentence by sentence as it is said, over one event stream, by polling or by webhook.
 - **Instagram carousel support** — select a specific video by index, or transcribe every video in a carousel post with one call.
 - **Structured data extraction** — say in plain words what to extract (`what_to_extract`), or define a JSON Schema, and receive typed fields from what a video or a file says and shows, with the moments each value comes from (`evidence`).
-- **YouTube search and AI search** — YouTube's own search results with filters and pagination, or, with `analyze: true`, videos analysed and ranked against your query; file search with AI ranking/reranking and rich result metadata.
+- **YouTube search, with or without analysis** — YouTube's own search results with filters and pagination; with `analyze: true`, the same search, with each video found analysed and ranked against your query; file search with AI ranking/reranking and rich result metadata.
 - **File management with namespaces** — upload audio/video files, organize them into namespaces, and scope searches by folder.
 - **Full TypeScript support** — rich types, autocompletion, and compile-time safety out of the box.
 - **Comprehensive error handling** — dedicated error classes for every API error code (`AuthenticationError`, `RateLimitExceededError`, `GeoRestrictedError`, and more).
@@ -94,6 +94,10 @@ const vn = new VidNavigatorClient({
 ```
 
 `axiosConfig.timeout` limits each HTTP request. How long the SDK waits for a background job to finish is set per call with `timeoutMs` (see [Background jobs](#3-background-jobs-one-call-or-many-at-once)).
+
+### Upgrading to 5.0
+
+`searchYouTube({ analyze: true })` is now the same search as without `analyze`, with the same parameters, then each video found analysed against the query. `start_year` / `end_year` become `upload_date` (`'hour'`, `'today'`, `'week'`, `'month'` or `'year'`), `duration` becomes `length` (`'short'`, `'medium'` or `'long'`), `focus` is `'relevance'` or `'popularity'`, and `use_enhanced_search` goes away. Each result is a `YouTubeAnalyzedVideo` (it replaces `VideoSearchResult`; `YouTubeSearchFocus` becomes `YouTubeListFocus`, with no alias left), `people`, `places` and `key_subjects` are lists of names, and the answer has a `next_cursor`. Calls without `analyze` do not change. [What's new in 5.0.0](#whats-new-in-500) shows each change.
 
 ### Upgrading to 4.0
 
@@ -879,7 +883,7 @@ When a video's picture cannot be read, the analysis still succeeds: that video i
 
 ### 10. Search YouTube and your files
 
-`vn.searchYouTube()` returns YouTube's own results for a query, without AI: each video as YouTube lists it, with a `cursor` for the next page (see [10b](#10b-youtube-search-results-and-a-channels-videos-without-ai) for the filters). Pass `analyze: true` for the AI search: the videos are analysed and ranked against the query. `vn.searchFiles()` searches your uploaded files with AI ranking.
+`vn.searchYouTube()` returns YouTube's own results for a query, without AI: each video as YouTube lists it, with a `cursor` for the next page (see [10b](#10b-youtube-search-results-and-a-channels-videos-without-ai) for the filters). Pass `analyze: true` for the same search, with the same parameters and the same pages, then each video found read and analysed against the query, and ranked. `vn.searchFiles()` searches your uploaded files with AI ranking.
 
 ```ts
 // YouTube's own results, the default: no AI
@@ -888,35 +892,34 @@ for (const video of page.results) {
   console.log(video.title, video.url, video.views, video.channel);
 }
 
-// The AI search: analyze: true
+// The same search, each video analysed: analyze: true
 const videoResults = await vn.searchYouTube({
   query: 'how to deploy a Node.js app',
-  analyze: true,        // analyse and rank the videos against the query
-  focus: 'relevance',   // 'relevance' (default) | 'recency' | 'popularity' | 'brevity'
-  max_results: 5,       // caps how many candidates are analysed (and the cost)
-  include_usage: true,  // attach a per-call usage block
+  analyze: true,         // read and analyse each video found, rank them against the query
+  focus: 'relevance',    // 'relevance' (default: the best matches first) | 'popularity' (most viewed first)
+  upload_date: 'year',   // the filters of the search without analysis all work: upload_date, type, length, features, include_shorts, country
+  length: 'medium',      // 3 to 20 minutes
+  max_results: 5,        // how many videos are analysed (and the cost); also capped by your plan
+  include_usage: true,   // attach a per-call usage block
 });
 
 console.log(`Found ${videoResults.total_found} results`);
 for (const r of videoResults.results) {
-  console.log(`${r.title} — score: ${r.relevance_score}`);
+  console.log(`${r.title} (${r.published_date}) — score: ${r.relevance_score}`);
   console.log(`  ${r.transcript_summary}`);
+  console.log(`  Best moment at ${r.timestamp}s: ${r.relevant_text}`);
+  console.log(`  People: ${r.people?.join(', ')}`); // names, as strings
 }
 
-// If credits run out mid-search, a partial result is returned instead of throwing:
+// If credits run out mid-analysis, a partial result is returned instead of throwing:
 if (videoResults.status === 'partial') {
   console.log('Partial results:', videoResults.error_code); // "insufficient_credits_video_search"
 }
 
-// The AI filters combine: the most recent videos of five minutes at most, published since 2025
-const recent = await vn.searchYouTube({
-  query: 'how to deploy a Node.js app',
-  analyze: true,
-  focus: 'recency',
-  duration: 300,
-  start_year: 2025,
-  max_results: 5,
-});
+// The next videos, analysed: the query and the filters travel in the cursor
+if (videoResults.next_cursor) {
+  const more = await vn.searchYouTube({ cursor: videoResults.next_cursor, analyze: true, max_results: 5 });
+}
 
 // Search uploaded files — optionally scoped to a namespace
 const fileResults = await vn.searchFiles({
@@ -931,8 +934,11 @@ for (const r of fileResults.results) {
 }
 ```
 
-- With `analyze: true`, TypeScript types the answer as a `SearchYouTubeResult`; without it, as a `ListYouTubeSearchResult`. With `analyze` set from a `boolean` variable, the answer is either one.
-- Each search has its own parameters. `use_enhanced_search`, `start_year`, `end_year`, `duration` and `focus: 'recency'` / `'brevity'` need `analyze: true`; `upload_date`, `include_shorts`, `type`, `length`, `features`, `country` and `cursor` work without AI only. A parameter of the other search throws `VidNavigatorError` before anything is sent, with one message naming every such parameter and the `analyze` they need (`'start_year needs analyze: true (the AI search)'`, `'cursor needs analyze: false (the search without AI)'`). `analyze: true` without `query` throws as well.
+- With `analyze: true`, TypeScript types the answer as a `SearchYouTubeResult` (its `results` are `YouTubeAnalyzedVideo`s); without it, as a `ListYouTubeSearchResult` (`YouTubeListedVideo`s). With `analyze` set from a `boolean` variable, the answer is either one.
+- The parameters are the same with or without `analyze`. With `analyze: true`, `purpose` also sets what the analysis looks for: `'standard'` (default), `'support'` or `'oppose'` (a moment that backs or contradicts the query read as a statement), `'example'`, `'explain'` or `'illustrate'`. Without `analyze: true`, `purpose` throws `VidNavigatorError` before anything is sent.
+- A `YouTubeAnalyzedVideo` has every field of the listed video (`id`, `title`, `duration`, `views`, `published_text`, `published_at`, `channel`, `is_short`, ...) and `likes`, `published_date` (the exact day, `'2026-12-17'`), `relevance_score` (0 to 1), `transcript_summary`, `people`, `places` and `key_subjects` (lists of names), `timestamp` (seconds), `relevant_text` and `query_relevance`. With `focus: 'popularity'`, the videos that answer the query come most viewed first, and `explanation` is empty.
+- `searchYouTube` always sends `analyze`, `true` or `false`. Without `query` and without `cursor`, it throws `VidNavigatorError` before anything is sent.
+- The search with analysis lists the videos first, then analyses them: like the lists, it raises a configured `axiosConfig.timeout` shorter than 60 s to 60 s for this call, and never lowers a longer one.
 
 ### 10b. YouTube search results and a channel's videos, without AI
 
@@ -987,9 +993,9 @@ while (channelPage.next_cursor && videos.length < 300) {
 ```
 
 - `next_cursor` is `null` when there is nothing more. A page can hold fewer videos than `max_results` while `next_cursor` is set, so keep reading while it is. In search results, a video can occasionally come back on a later page.
-- A field YouTube does not show for a video is absent, never `null`: no `duration` for a Short found by a search, a live broadcast or an upcoming one; no `views` for a live or upcoming broadcast, which has `live_viewers` when live. `views`, `subscriber_count` and `video_count` are the numbers YouTube displays: exact below 1,000, rounded above. `published_text` is relative and in English (`'3 days ago'`, `'Streamed 2 hours ago'`); `getTranscript` gives the exact date of a video.
+- A field YouTube does not show for a video is absent, never `null`: no `duration` for a Short found by a search, a live broadcast or an upcoming one; no `views` for a live or upcoming broadcast, which has `live_viewers` when live. `views`, `subscriber_count` and `video_count` are the numbers YouTube displays: exact below 1,000, rounded above. `published_text` is relative and in English (`'3 days ago'`, `'Streamed 2 hours ago'`); `published_at` is the same age as an ISO date-time in UTC (`'2026-12-17T21:14:00Z'`), worked out from it at the time of the answer, so off by up to one unit of that text (an hour for `'3 hours ago'`, a year for `'2 years ago'`), and absent when YouTube writes no age (a live or upcoming broadcast). `getTranscript`, or `searchYouTube` with `analyze: true` (`published_date`), gives the exact day of a video.
 - `listYouTubeChannelVideos` lists the channel's Videos tab: its Shorts and the recordings of its Live tab are not listed. `channel` takes `https://www.youtube.com/@FRANCE24`, `/channel/UC...`, `/c/...` and `/user/...` URLs, a handle (`@FRANCE24`) or a channel ID.
-- `cursor`, `upload_date`, `include_shorts`, `type`, `length`, `features` and `country` work without AI only: `searchYouTube` with `analyze: true` throws before anything is sent when one is given. `type: 'shorts'` with `include_shorts: false` is refused. `country` is the country the search is made from, as a lowercase ISO 3166-1 alpha-2 code (`'ca'`, `'gb'`, `'fr'`, `'jp'`, ...): a code the API does not accept throws `BadRequestError`.
+- `cursor`, `upload_date`, `include_shorts`, `type`, `length`, `features` and `country` work the same with `searchYouTube` and `analyze: true` ([10](#10-search-youtube-and-your-files)). `type: 'shorts'` with `include_shorts: false` is refused. `country` is the country the search is made from, as a lowercase ISO 3166-1 alpha-2 code (`'ca'`, `'gb'`, `'fr'`, `'jp'`, ...): a code the API does not accept throws `BadRequestError`.
 - Each method needs its `query` / `channel`, or a `cursor`: without one it throws before anything is sent. Only the fields you give are sent; the others take the API's defaults.
 - Errors: `NotFoundError` (`error_code` `'channel_not_found'`) when there is no channel at that address; `BadRequestError` with `'invalid_parameter'` (a value the API does not accept), `'invalid_channel'` (not a channel address: a video URL, free text...) or `'invalid_cursor'` (a cursor from another method, or altered); `ServerError` with `'youtube_unavailable'` (HTTP 502) when YouTube did not answer: retry later.
 
@@ -1322,7 +1328,7 @@ With `include_scenes: true`, the `TweetStatement` also has `frames_analyzed`, an
 
 | Method | Description |
 |--------|-------------|
-| `searchYouTube(payload)` | YouTube's own search results, without AI, by default (`POST /v1/youtube/search` with `analyze: false`): returns `{ results, query, total_found, next_cursor, usage? }` (`ListYouTubeSearchResult`), like `listYouTubeSearch`. With `analyze: true`, the AI search, ranked against the query (`POST /v1/youtube/search` with `analyze: true`): returns a `SearchYouTubeResult` |
+| `searchYouTube(payload)` | YouTube's own search results, without AI, by default (`POST /v1/youtube/search` with `analyze: false`): returns `{ results, query, total_found, next_cursor, usage? }` (`ListYouTubeSearchResult`), like `listYouTubeSearch`. With `analyze: true`, the same search, then each video analysed and ranked against the query (`POST /v1/youtube/search` with `analyze: true`): returns `{ results, query, total_found, next_cursor, explanation?, usage?, status?, error_code? }` (`SearchYouTubeResult`) |
 | `listYouTubeSearch(payload)` | YouTube's own search results, without AI (`POST /v1/youtube/search` with `analyze: false`): the same as `searchYouTube` without `analyze`. Returns `{ results, query, total_found, next_cursor, usage? }` |
 | `listYouTubeLive(payload)` | YouTube broadcasts live now for a query, without AI (`POST /v1/youtube/live/search`). Returns `{ results, query, total_found, next_cursor, usage? }`, like `listYouTubeSearch` |
 | `listYouTubeChannelVideos(payload)` | The videos of a YouTube channel, without AI (`POST /v1/youtube/channel`). Returns `{ channel, videos, total_found, next_cursor, usage? }` |
@@ -1336,13 +1342,9 @@ With `include_scenes: true`, the `TweetStatement` also has `frames_analyzed`, an
 | `getSnapchatVideo(payload)` | One Spotlight video (`POST /v1/snapchat/video`). Returns `{ video, usage? }` |
 | `searchFiles(payload)` | Semantic search across uploaded files, with optional `namespace_ids` scope |
 
-**`searchYouTube` options without AI (the default):** `analyze` (`false` or left out), and the `listYouTubeSearch` options below.
+**`searchYouTube` options:** `analyze` (`false` or left out: YouTube's own results; `true`: each video found also analysed), and the `listYouTubeSearch` options below, the same with or without `analyze`. With `analyze: true`, `max_results` is also capped by your plan's limit, `focus: 'relevance'` puts the best matches first and `focus: 'popularity'` the videos that answer the query, most viewed first, and `purpose` sets what the analysis looks for (`'standard'` (default) \| `'support'` \| `'oppose'` \| `'example'` \| `'explain'` \| `'illustrate'`; without `analyze: true`, it throws before anything is sent).
 
-**`searchYouTube` options with `analyze: true` (the AI search):** `analyze: true`, `query` (required: without it, `searchYouTube` throws before anything is sent), `use_enhanced_search` (default `false`: the slower enhanced search runs only when you pass `true`), `start_year` / `end_year` (only videos published in or after / in or before that year), `focus` (what comes first among the matches: `'relevance'` (default) \| `'recency'` \| `'popularity'` \| `'brevity'`), `duration` (maximum length in seconds; longer videos are left out), `max_results` (caps candidates analysed & cost; defaults to your plan ceiling), `include_usage`.
-
-A parameter of the other search throws `VidNavigatorError` before anything is sent, naming it and the `analyze` it needs (in TypeScript, such a payload does not compile when `analyze` is written out or left out).
-
-Results of the AI search include `relevance_score`, `transcript_summary`, `people`, `places`, `key_subjects`, `query_answer`, `timestamps`, and `relevant_text`. If credits run out mid-search the API returns a partial result: `searchYouTube` with `analyze: true` surfaces it as `{ status: 'partial', error_code: 'insufficient_credits_video_search', results, usage? }` instead of throwing.
+Results with `analyze: true` are `YouTubeAnalyzedVideo`s: the listed video, with `likes`, `published_date`, `relevance_score`, `transcript_summary`, `people`, `places`, `key_subjects`, `timestamp`, `relevant_text` and `query_relevance`. If credits run out mid-analysis the API returns a partial result: `searchYouTube` with `analyze: true` surfaces it as `{ status: 'partial', error_code: 'insufficient_credits_video_search', results, next_cursor, usage? }` instead of throwing.
 
 **`listYouTubeSearch` options:** `query` (required unless `cursor` is given), `max_results` (1 to 100, default 20), `upload_date` (`'hour'` \| `'today'` \| `'week'` \| `'month'` \| `'year'`), `focus` (`'relevance'` (default, YouTube's order) \| `'popularity'` (most viewed first)), `include_shorts` (default `true`), `type` (`'all'` (default, Shorts mixed in) \| `'videos'` (no Shorts) \| `'shorts'` (Shorts only)), `length` (`'short'` (under 3 minutes) \| `'medium'` (3 to 20 minutes) \| `'long'` (over 20 minutes)), `features` (only videos with all of them: `'hd'`, `'4k'`, `'subtitles'`, `'creative_commons'`, `'360'`, `'vr180'`, `'3d'`, `'hdr'`, `'location'`, `'purchased'`), `country` (the country the search is made from, a lowercase two-letter code; default `'us'`), `cursor` (the `next_cursor` of the previous call: the query and the filters travel in it), `include_usage`.
 
@@ -1416,8 +1418,8 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `TranscriptSegment` | Timed segment: `text`, `start`, `end` (seconds) |
 | `Namespace` | Full namespace: id, name, created/updated timestamps |
 | `NamespaceRef` | Lightweight `{ id, name }` reference embedded in file and search responses |
-| `VideoSearchResult` | A result of the AI search (`searchYouTube` with `analyze: true`): extends `VideoInfo` with `relevance_score`, `transcript_summary`, search metadata |
-| `YouTubeListedVideo` | A video as YouTube lists it, from `searchYouTube` (without AI), `listYouTubeSearch`, `listYouTubeLive` and `listYouTubeChannelVideos`: `id`, `url`, `title`, `thumbnail`, `description` (search only), `duration`, `views`, `live_viewers`, `published_text`, `channel`, `channel_id`, `channel_url`, `is_short`, `is_live`, `is_upcoming`. Fields YouTube does not show are absent |
+| `YouTubeListedVideo` | A video as YouTube lists it, from `searchYouTube` (without AI), `listYouTubeSearch`, `listYouTubeLive` and `listYouTubeChannelVideos`: `id`, `url`, `title`, `thumbnail`, `description` (search only), `duration`, `views`, `live_viewers`, `published_text`, `published_at` (ISO date-time worked out from `published_text`), `channel`, `channel_id`, `channel_url`, `is_short`, `is_live`, `is_upcoming`. Fields YouTube does not show are absent |
+| `YouTubeAnalyzedVideo` | A video of `searchYouTube` with `analyze: true`: extends `YouTubeListedVideo` with `likes`, `published_date`, `relevance_score`, `transcript_summary`, `people`, `places`, `key_subjects` (names, as strings), `timestamp`, `relevant_text`, `query_relevance`. Fields that could not be read are absent |
 | `YouTubeChannel` | A channel, from `listYouTubeChannelVideos`: `id`, `title`, `handle`, `url`, `thumbnail` (avatar), `subscriber_count`, `video_count` |
 | `YouTubeLive` | A live, from `getYouTubeLiveInfo`: `id`, `url`, `title`, `description`, `thumbnail`, `status` (`'live'`, `'upcoming'`, `'ended'`), `is_live`, `viewers`, `views`, `likes`, `date_text`, `channel`, `channel_id`, `channel_url`, `channel_subscribers`, `channel_verified`, `chat_enabled`. Fields YouTube does not show are `null` |
 | `YouTubeLiveComment` | A message of a live's chat, from `getYouTubeLiveInfo` with `include_comments`: `id`, `author`, `author_channel_id`, `text`, `created_at` as a `Date`, `type` (`'text'`, `'super_chat'`, `'super_sticker'`, `'membership'`), `amount`, `badges` |
@@ -1449,6 +1451,47 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `LiveTranscriptSegment` | A final sentence of a LIVE transcription: `seq`, `start`, `end`, `text`, `language`, `speaker`, `timestamp` as a `Date`. The sentences of a YouTube session |
 | `TikTokLiveTranscriptSegment` | A `LiveTranscriptSegment` of a TikTok session |
 | `TweetStatement` | Structured X/Twitter claim analysis, topics, entities, tone, intent, and source text; with `include_scenes`, `frames_analyzed` and `scenes_error` |
+
+## What's new in 5.0.0
+
+*2026-12-20*
+
+**Breaking, for `searchYouTube({ analyze: true })` only:** the search with analysis is now the same search as without `analyze`, with the same parameters and the same pages, then each video found read, analysed against the query and ranked. Calls without `analyze` (or with `analyze: false`), `listYouTubeSearch()`, `listYouTubeLive()` and `listYouTubeChannelVideos()` do not change, except for the new `published_at` field.
+
+**Migration:**
+
+| 4.x, with `analyze: true` | 5.0 |
+|---|---|
+| `start_year` / `end_year` | `upload_date`: `'hour'`, `'today'`, `'week'`, `'month'` or `'year'` (the videos uploaded in the last hour, today, this week, this month or this year) |
+| `duration` (a maximum in seconds) | `length`: `'short'` (under 3 minutes), `'medium'` (3 to 20 minutes) or `'long'` (over 20 minutes) |
+| `focus: 'recency'` | `upload_date` to keep recent videos only |
+| `focus: 'brevity'` | `length: 'short'` |
+| `use_enhanced_search` | Nothing: leave it out |
+| `VideoSearchResult` (extends `VideoInfo`) | `YouTubeAnalyzedVideo` (extends `YouTubeListedVideo`): `id`, `published_text`, `published_at`, `is_short`, `is_live`, `is_upcoming`, ... with `likes`, `published_date` and the analysis fields |
+| `result.people[0].name` (also `places`, `key_subjects`) | `result.people[0]`: lists of names, as strings, as the API sends them |
+
+```ts
+// 4.x
+const ranked = await vn.searchYouTube({ query: 'how to deploy a Node.js app', analyze: true, start_year: 2025, duration: 300 });
+
+// 5.0
+const ranked = await vn.searchYouTube({ query: 'how to deploy a Node.js app', analyze: true, upload_date: 'year', length: 'short' });
+```
+
+- **The same parameters with or without `analyze`:** `query` or `cursor`, `max_results`, `focus` (`'relevance'` or `'popularity'`), `upload_date`, `type`, `length`, `features`, `include_shorts`, `country` and `include_usage`, plus `purpose` with `analyze: true` (without it, `purpose` throws `VidNavigatorError` before anything is sent). `max_results` is then also capped by your plan's limit.
+- **Timeout:** the search with analysis lists first, so it now gets the lists' minimum: a configured `axiosConfig.timeout` shorter than 60 s is raised to 60 s for this call, a longer one is kept (4.x kept the configured one).
+- **Pages with `analyze: true`:** the answer has `next_cursor`; pass it back as `cursor`, with `analyze: true`, to analyse the next results. The partial answer of a 402 (credits ran out mid-analysis) has it too.
+- **No refusal by mode:** the 4.x refusals before sending (`'start_year needs analyze: true (the AI search)'`, `'cursor needs analyze: false (the search without AI)'`) are gone, and so is `analyze: true` without `query` (a `cursor` is enough). Without `query` and without `cursor`, `searchYouTube` still throws before anything is sent. The removed parameters are no longer in the types; the API refuses them with `BadRequestError` (`invalid_parameter`).
+- **`analyze` always sent:** `searchYouTube` sends `analyze: true` or `analyze: false` explicitly, whatever the API's default.
+- **`published_at` on `YouTubeListedVideo`:** when the video was published, as an ISO date-time in UTC worked out from `published_text`, so off by up to one unit of that text. In search results and a channel's videos.
+- **Types:** `SearchYouTubePayload` is now `ListYouTubeSearchPayload` with `purpose`; `SearchYouTubeFlagPayload` is that with `analyze: boolean`. New: `YouTubeAnalyzedVideo`, `YouTubeAnalyzedVideoJSON`, `YouTubeSearchPurpose`. Removed, with no alias left behind (renames below).
+
+| Removed in 5.0 | Use instead |
+|---|---|
+| `VideoSearchResult` | `YouTubeAnalyzedVideo` |
+| `VideoSearchResultJSON` | `YouTubeAnalyzedVideoJSON` |
+| `YouTubeSearchFocus` | `YouTubeListFocus` (`'relevance'` or `'popularity'`), the `focus` of every YouTube search |
+- `openapi.json` copied from the API.
 
 ## What's new in 4.2.0
 

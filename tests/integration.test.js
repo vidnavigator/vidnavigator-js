@@ -689,48 +689,34 @@ async function run() {
     assert(Array.isArray(sr.results), 'searchYouTube results array');
     assert(sr.results.length <= 2, 'searchYouTube respects max_results');
     if (sr.results.length > 0) {
-      assert(sr.results[0] instanceof sdk.VideoSearchResult, 'searchYouTube result type');
+      assert(sr.results[0] instanceof sdk.YouTubeAnalyzedVideo, 'searchYouTube result type');
+      assert(typeof sr.results[0].id === 'string' && typeof sr.results[0].is_short === 'boolean', 'searchYouTube result has the listed fields');
     }
+    assert(sr.next_cursor === null || typeof sr.next_cursor === 'string', 'searchYouTube next_cursor');
     if (sr.usage) {
       assert(sr.usage instanceof sdk.UsageBlock, 'searchYouTube usage is UsageBlock');
     }
   } catch (e) { fail('searchYouTube', e.message); }
 
-  // ── Search YouTube filters: maximum duration, year range, most recent first ──
-  console.log('--- searchYouTube filters (analyze: true) ---');
+  // ── Search YouTube with analysis: the filters of the search, then the next page ──
+  console.log('--- searchYouTube filters and next page (analyze: true) ---');
   try {
-    // Years of the results that carry a full date (not "3 weeks ago").
-    const publishedYears = (results) => results
-      .map((r) => String(r.published_date || '').slice(0, 4))
-      .filter((year) => /^\d{4}$/.test(year))
-      .map(Number);
-
-    const bounded = await withTimeout(
-      client.searchYouTube({
-        query: 'how transformers work',
-        analyze: true,
-        use_enhanced_search: false,
-        duration: 300,
-        start_year: 2021,
-        end_year: 2023,
-        max_results: 4,
-      }),
+    const yearAgo = Date.now() - 400 * 24 * 3600 * 1000;
+    const page1 = await withTimeout(
+      client.searchYouTube({ query: 'how transformers work', analyze: true, upload_date: 'year', type: 'videos', max_results: 3 }),
       180000, 'searchYouTube filters'
     );
-    assert(bounded.results.length > 0, 'searchYouTube with filters returns results');
-    assert(bounded.results.every((r) => !r.duration || r.duration <= 300), 'searchYouTube duration is a maximum length');
-    const years = publishedYears(bounded.results);
-    assert(years.length > 0 && years.every((year) => year >= 2021 && year <= 2023), 'searchYouTube keeps to start_year and end_year');
-
-    const recent = await withTimeout(
-      client.searchYouTube({ query: 'how transformers work', analyze: true, use_enhanced_search: false, focus: 'recency', max_results: 4 }),
-      180000, 'searchYouTube recency'
-    );
-    const recentYears = publishedYears(recent.results);
-    assert(
-      recentYears.length > 0 && Math.min(...recentYears) >= new Date().getFullYear() - 1,
-      'searchYouTube focus=recency returns videos of this year or the last'
-    );
+    assert(page1.results.length > 0, 'searchYouTube with filters returns results');
+    assert(page1.results.every((r) => !r.is_short), 'searchYouTube type videos: no Shorts');
+    const days = page1.results.map((r) => r.published_date).filter(Boolean);
+    assert(days.length > 0 && days.every((day) => Date.parse(day) >= yearAgo), 'searchYouTube upload_date year: published within the year');
+    if (page1.next_cursor) {
+      const page2 = await withTimeout(
+        client.searchYouTube({ cursor: page1.next_cursor, analyze: true, max_results: 3 }),
+        180000, 'searchYouTube next page'
+      );
+      assert(page2.results.every((r) => r instanceof sdk.YouTubeAnalyzedVideo), 'searchYouTube next page with analyze: true');
+    }
   } catch (e) { fail('searchYouTube filters', e.message); }
 
   // ── Search files (with timeout) ──

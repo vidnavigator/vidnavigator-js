@@ -80,6 +80,7 @@ const checks = [
   ['YouTubeLive export', typeof vn.YouTubeLive === 'function'],
   ['YouTubeLiveTranscriptionSession export', typeof vn.YouTubeLiveTranscriptionSession === 'function'],
   ['YouTubeListedVideo export', typeof vn.YouTubeListedVideo === 'function'],
+  ['YouTubeAnalyzedVideo export', typeof vn.YouTubeAnalyzedVideo === 'function'],
   ['UsageBlock export', typeof vn.UsageBlock === 'function'],
   ['submitTikTokProfileScrape', typeof vn.VidNavigatorClient.prototype.submitTikTokProfileScrape === 'function'],
   ['getTikTokProfileScrape', typeof vn.VidNavigatorClient.prototype.getTikTokProfileScrape === 'function'],
