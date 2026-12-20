@@ -935,9 +935,10 @@ for (const r of fileResults.results) {
 ```
 
 - With `analyze: true`, TypeScript types the answer as a `SearchYouTubeResult` (its `results` are `YouTubeAnalyzedVideo`s); without it, as a `ListYouTubeSearchResult` (`YouTubeListedVideo`s). With `analyze` set from a `boolean` variable, the answer is either one.
-- The parameters are the same with or without `analyze`. With `analyze: true`, `purpose` also sets what the analysis looks for: `'standard'` (default), `'support'` or `'oppose'` (a moment that backs or contradicts the query read as a statement), `'example'`, `'explain'` or `'illustrate'`.
+- The parameters are the same with or without `analyze`. With `analyze: true`, `purpose` also sets what the analysis looks for: `'standard'` (default), `'support'` or `'oppose'` (a moment that backs or contradicts the query read as a statement), `'example'`, `'explain'` or `'illustrate'`. Without `analyze: true`, `purpose` throws `VidNavigatorError` before anything is sent.
 - A `YouTubeAnalyzedVideo` has every field of the listed video (`id`, `title`, `duration`, `views`, `published_text`, `published_at`, `channel`, `is_short`, ...) and `likes`, `published_date` (the exact day, `'2026-12-17'`), `relevance_score` (0 to 1), `transcript_summary`, `people`, `places` and `key_subjects` (lists of names), `timestamp` (seconds), `relevant_text` and `query_relevance`. With `focus: 'popularity'`, the videos that answer the query come most viewed first, and `explanation` is empty.
 - `searchYouTube` always sends `analyze`, `true` or `false`. Without `query` and without `cursor`, it throws `VidNavigatorError` before anything is sent.
+- The search with analysis lists the videos first, then analyses them: like the lists, it raises a configured `axiosConfig.timeout` shorter than 60 s to 60 s for this call, and never lowers a longer one.
 
 ### 10b. YouTube search results and a channel's videos, without AI
 
@@ -1341,7 +1342,7 @@ With `include_scenes: true`, the `TweetStatement` also has `frames_analyzed`, an
 | `getSnapchatVideo(payload)` | One Spotlight video (`POST /v1/snapchat/video`). Returns `{ video, usage? }` |
 | `searchFiles(payload)` | Semantic search across uploaded files, with optional `namespace_ids` scope |
 
-**`searchYouTube` options:** `analyze` (`false` or left out: YouTube's own results; `true`: each video found also analysed), and the `listYouTubeSearch` options below, the same with or without `analyze`. With `analyze: true`, `max_results` is also capped by your plan's limit, `focus: 'relevance'` puts the best matches first and `focus: 'popularity'` the videos that answer the query, most viewed first, and `purpose` sets what the analysis looks for (`'standard'` (default) \| `'support'` \| `'oppose'` \| `'example'` \| `'explain'` \| `'illustrate'`).
+**`searchYouTube` options:** `analyze` (`false` or left out: YouTube's own results; `true`: each video found also analysed), and the `listYouTubeSearch` options below, the same with or without `analyze`. With `analyze: true`, `max_results` is also capped by your plan's limit, `focus: 'relevance'` puts the best matches first and `focus: 'popularity'` the videos that answer the query, most viewed first, and `purpose` sets what the analysis looks for (`'standard'` (default) \| `'support'` \| `'oppose'` \| `'example'` \| `'explain'` \| `'illustrate'`; without `analyze: true`, it throws before anything is sent).
 
 Results with `analyze: true` are `YouTubeAnalyzedVideo`s: the listed video, with `likes`, `published_date`, `relevance_score`, `transcript_summary`, `people`, `places`, `key_subjects`, `timestamp`, `relevant_text` and `query_relevance`. If credits run out mid-analysis the API returns a partial result: `searchYouTube` with `analyze: true` surfaces it as `{ status: 'partial', error_code: 'insufficient_credits_video_search', results, next_cursor, usage? }` instead of throwing.
 
@@ -1477,7 +1478,8 @@ const ranked = await vn.searchYouTube({ query: 'how to deploy a Node.js app', an
 const ranked = await vn.searchYouTube({ query: 'how to deploy a Node.js app', analyze: true, upload_date: 'year', length: 'short' });
 ```
 
-- **The same parameters with or without `analyze`:** `query` or `cursor`, `max_results`, `focus` (`'relevance'` or `'popularity'`), `upload_date`, `type`, `length`, `features`, `include_shorts`, `country` and `include_usage`, plus `purpose` with `analyze: true`. `max_results` is then also capped by your plan's limit.
+- **The same parameters with or without `analyze`:** `query` or `cursor`, `max_results`, `focus` (`'relevance'` or `'popularity'`), `upload_date`, `type`, `length`, `features`, `include_shorts`, `country` and `include_usage`, plus `purpose` with `analyze: true` (without it, `purpose` throws `VidNavigatorError` before anything is sent). `max_results` is then also capped by your plan's limit.
+- **Timeout:** the search with analysis lists first, so it now gets the lists' minimum: a configured `axiosConfig.timeout` shorter than 60 s is raised to 60 s for this call, a longer one is kept (4.x kept the configured one).
 - **Pages with `analyze: true`:** the answer has `next_cursor`; pass it back as `cursor`, with `analyze: true`, to analyse the next results. The partial answer of a 402 (credits ran out mid-analysis) has it too.
 - **No refusal by mode:** the 4.x refusals before sending (`'start_year needs analyze: true (the AI search)'`, `'cursor needs analyze: false (the search without AI)'`) are gone, and so is `analyze: true` without `query` (a `cursor` is enough). Without `query` and without `cursor`, `searchYouTube` still throws before anything is sent. The removed parameters are no longer in the types; the API refuses them with `BadRequestError` (`invalid_parameter`).
 - **`analyze` always sent:** `searchYouTube` sends `analyze: true` or `analyze: false` explicitly, whatever the API's default.

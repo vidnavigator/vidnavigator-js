@@ -141,7 +141,7 @@ const LIVE_ROOM_TIMEOUT_MS = 120_000;
 /**
  * A YouTube list (a search, a live search, or up to 300 videos of a channel) reads several YouTube
  * pages, and the API answers within a minute at worst. A shorter configured axios timeout is raised
- * to this for those calls only.
+ * to this for those calls only, and for the search with analysis, which lists first.
  */
 const YOUTUBE_LIST_TIMEOUT_MS = 60_000;
 
@@ -394,7 +394,7 @@ export type YouTubeSearchPurpose = 'standard' | 'support' | 'oppose' | 'illustra
  * `max_results` is then also capped by your plan's limit.
  */
 export type SearchYouTubePayload = ListYouTubeSearchPayload & {
-  /** Default `standard`. See {@link YouTubeSearchPurpose}. */
+  /** Default `standard`. See {@link YouTubeSearchPurpose}. Without `analyze: true`, it throws. */
   purpose?: YouTubeSearchPurpose;
 };
 
@@ -524,9 +524,9 @@ export type SearchYouTubeListPayload = ListYouTubeSearchPayload & {
 
 /**
  * Payload of {@link VidNavigatorClient.searchYouTube} when `analyze` is a `boolean` known only at
- * run time: the same parameters either way (`purpose` is used with `analyze: true` only). The
- * answer is a {@link SearchYouTubeResult} when it is `true`, a {@link ListYouTubeSearchResult}
- * when it is `false`.
+ * run time: the same parameters either way, except `purpose`, which throws when `analyze` is
+ * `false`. The answer is a {@link SearchYouTubeResult} when it is `true`, a
+ * {@link ListYouTubeSearchResult} when it is `false`.
  */
 export type SearchYouTubeFlagPayload = SearchYouTubePayload & { analyze: boolean };
 
@@ -757,11 +757,19 @@ function youtubeListBody(payload: object | undefined, first: 'query' | 'channel'
   return given;
 }
 
+/** `purpose` only changes the analysis: without `analyze: true` it throws before anything is sent. */
+function refusePurposeWithoutAnalyze(fields: Record<string, unknown>): void {
+  if (fields.purpose !== undefined && fields.purpose !== null) {
+    throw new VidNavigatorError('purpose needs analyze: true');
+  }
+}
+
 /**
  * The body of `searchYouTube`: the fields that were given, as {@link youtubeListBody} keeps them
  * (`query` or `cursor` needed), with `analyze` always sent, last, as `true` or `false`: an API
  * that predates `analyze: false` as the default would otherwise analyse. `analyze` left out (or
- * `null`) is `false`; a value that is not a boolean throws before anything is sent.
+ * `null`) is `false`; a value that is not a boolean, or `purpose` without `analyze: true`, throws
+ * before anything is sent.
  */
 function youtubeSearchBody(payload: object | undefined): { body: Record<string, unknown>; analyze: boolean } {
   const { analyze, ...rest } = (payload ?? {}) as Record<string, unknown>;
@@ -769,6 +777,7 @@ function youtubeSearchBody(payload: object | undefined): { body: Record<string, 
     throw new VidNavigatorError('analyze must be true (the search, then each video analysed) or false (the search alone, the default)');
   }
   const flag = analyze === true;
+  if (!flag) refusePurposeWithoutAnalyze(rest);
   return { body: { ...youtubeListBody(rest, 'query'), analyze: flag }, analyze: flag };
 }
 
@@ -1903,20 +1912,22 @@ export class VidNavigatorClient {
    * of throwing.
    *
    * Needs `query` or `cursor`: without one it throws `VidNavigatorError` before anything is sent.
+   * A shorter configured timeout is raised to 60 s for this call, as for the lists, never lowered.
    */
   searchYouTube(payload: SearchYouTubeAIPayload): Promise<SearchYouTubeResult>;
   /**
    * Search YouTube without analysis, the default (`analyze` false or left out): YouTube's own
    * results, exactly as {@link VidNavigatorClient.listYouTubeSearch} returns them
    * (`POST /youtube/search` with `analyze: false`), with the same parameters, a `cursor` for the
-   * next page and the same errors. Pass `analyze: true` to analyse the videos found.
+   * next page and the same errors. Pass `analyze: true` to analyse the videos found; `purpose`
+   * without it throws `VidNavigatorError` before anything is sent.
    */
   searchYouTube(payload: SearchYouTubeListPayload): Promise<ListYouTubeSearchResult>;
   /**
    * Search YouTube with `analyze` given as a `boolean` that is not known in advance (a flag of
    * yours): the same parameters either way; the videos analysed when it is `true`, YouTube's own
-   * results when it is `false`. The answer is either result; with `analyze: true` or no `analyze`
-   * written out, TypeScript knows which.
+   * results when it is `false` (then `purpose` throws). The answer is either result; with
+   * `analyze: true` or no `analyze` written out, TypeScript knows which.
    */
   searchYouTube(payload: SearchYouTubeFlagPayload): Promise<SearchYouTubeResult | ListYouTubeSearchResult>;
   async searchYouTube(
@@ -1942,7 +1953,8 @@ export class VidNavigatorClient {
     };
 
     try {
-      response = await this.request('POST', '/youtube/search', body);
+      // The list first, then the analysis: at least the lists' timeout, never a shorter one.
+      response = await this.request('POST', '/youtube/search', body, undefined, undefined, YOUTUBE_LIST_TIMEOUT_MS);
     } catch (error: any) {
       const details = error?.details;
       if (error instanceof PaymentRequiredError && details?.status === 'partial' && details?.data) {
@@ -1986,6 +1998,7 @@ export class VidNavigatorClient {
    * means YouTube did not answer: retry later.
    */
   async listYouTubeSearch(payload: ListYouTubeSearchPayload): Promise<ListYouTubeSearchResult> {
+    refusePurposeWithoutAnalyze((payload ?? {}) as Record<string, unknown>);
     const body = { ...youtubeListBody(payload, 'query'), analyze: false };
     return this.listYouTubeResults('/youtube/search', body);
   }

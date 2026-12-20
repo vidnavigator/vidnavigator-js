@@ -3195,7 +3195,8 @@ async function runYouTubeListTests() {
     assert(seen[0][1] === 60000 && seen[1][1] === 300000 && seen[2][1] === undefined, `listYouTubeLive timeout raised, never lowered (${seen})`);
   }
 
-  // searchYouTube without AI has the list timeout; the AI search keeps the configured one, as in 3.x.
+  // searchYouTube has the list timeout with and without analyze (5.0.0: the search with analysis
+  // lists first): raised to 60 s, never lowered.
   {
     const seen = [];
     const reply = { status: 'success', data: { results: [], query: 'q', total_found: 0, next_cursor: null } };
@@ -3203,7 +3204,12 @@ async function runYouTubeListTests() {
     real.client.request = async (config) => { seen.push(config.timeout); return { data: reply }; };
     await real.searchYouTube({ query: 'q' });
     await real.searchYouTube({ query: 'q', analyze: true });
-    assert(seen[0] === 60000 && seen[1] === undefined, `searchYouTube timeout: 60 s without AI, the configured one with analyze: true (${seen})`);
+    real.client.defaults.timeout = 300000;
+    await real.searchYouTube({ query: 'q', analyze: true });
+    real.client.defaults.timeout = 0;
+    await real.searchYouTube({ query: 'q', analyze: true });
+    assert(seen[0] === 60000 && seen[1] === 60000, `searchYouTube timeout: 60 s without and with analyze: true (${seen})`);
+    assert(seen[2] === 300000 && seen[3] === undefined, `searchYouTube with analyze: true: a longer timeout is kept, no timeout stays none (${seen})`);
   }
 
   const client = new sdk.VidNavigatorClient({ apiKey: 'test-key' });
@@ -3443,7 +3449,24 @@ async function runYouTubeListTests() {
     const err = await client.searchYouTube({ query: 'q', analyze }).catch((e) => e);
     assert(err instanceof sdk.VidNavigatorError && err.message.includes('analyze must be true') && err.message.includes('false'), `searchYouTube refuses analyze: ${JSON.stringify(analyze)} locally`);
   }
+  // purpose only changes the analysis: without analyze: true it is refused locally, as in the Python SDK.
+  for (const bad of [{ query: 'q', purpose: 'explain' }, { query: 'q', analyze: false, purpose: 'support' }, { query: 'q', analyze: null, purpose: 'oppose' }, { cursor: 'c', purpose: 'standard' }, { purpose: 'example' }]) {
+    const err = await client.searchYouTube(bad).catch((e) => e);
+    assert(err instanceof sdk.VidNavigatorError && !(err instanceof sdk.BadRequestError) && err.message === 'purpose needs analyze: true', `searchYouTube refuses ${JSON.stringify(bad)} locally (${err && err.message})`);
+  }
+  {
+    const err = await client.listYouTubeSearch({ query: 'q', purpose: 'explain' }).catch((e) => e);
+    assert(err instanceof sdk.VidNavigatorError && err.message === 'purpose needs analyze: true', `listYouTubeSearch refuses purpose locally (${err && err.message})`);
+  }
   assert(http.calls.length === before, 'refused YouTube list calls never reach the API');
+  {
+    // purpose: undefined or null is not given: the search without analysis goes through.
+    http.on('POST /youtube/search', [200, { status: 'success', data: { results: [], query: 'q', total_found: 0, next_cursor: null } }]);
+    await client.searchYouTube({ query: 'q', purpose: undefined, analyze: false });
+    assert(JSON.stringify(sentBody()) === JSON.stringify({ query: 'q', analyze: false }), `searchYouTube without analyze: purpose undefined is not sent (${JSON.stringify(sentBody())})`);
+    await client.searchYouTube({ query: 'q', purpose: null });
+    assert(JSON.stringify(sentBody()) === JSON.stringify({ query: 'q', analyze: false }), `searchYouTube without analyze: purpose null is not sent (${JSON.stringify(sentBody())})`);
+  }
 
   // 5.0.0: no refusal by mode left. Every parameter works with and without analyze, and the
   // parameters the API removed (start_year, end_year, duration, use_enhanced_search, focus
