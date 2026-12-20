@@ -3917,7 +3917,7 @@
     "/youtube/search": {
       "post": {
         "summary": "Search YouTube for videos",
-        "description": "Search YouTube for videos, in one of two ways.\n\n**With AI analysis (`analyze=true`, the default):**\n1. Search for relevant videos\n2. AI analysis of video content and transcripts\n3. Intelligent ranking based on query relevance\n4. Structured results with rich metadata\n\n**Without AI (`analyze=false`):** YouTube's own results, as YouTube lists them (`YouTubeListedVideo`): title, length, views, age, channel, and Shorts and live broadcasts flagged. Up to 100 results per call (`max_results`, default 20). `data.next_cursor` gets the next results: send it back as `cursor` with `analyze=false`; it is `null` when YouTube has no more. YouTube may return a video again on a later page. With `analyze=false`, `upload_date`, `type`, `length`, `features` and `include_shorts` filter the results, and `country` sets the country the search is made from; `start_year`, `end_year`, `duration` and `use_enhanced_search` are refused, and `focus` takes `relevance` or `popularity`.\n\nSet `include_usage=true` to receive the `usage` block, with the request's token counts.\n\n**Partial results:** if credits run out mid-search, the endpoint returns HTTP `402` with `status: \"partial\"`, the videos analyzed so far in `data.results`, and `error_code: \"insufficient_credits_video_search\"`.",
+        "description": "Search YouTube for videos: YouTube's own results, as YouTube lists them (`YouTubeListedVideo`): title, length, views, when it was published, channel, and Shorts and live broadcasts flagged. Up to 100 results per call (`max_results`, default 20). `data.next_cursor` gets the next results: send it back as `cursor`; it is `null` when YouTube has no more. YouTube may return a video again on a later page. `upload_date`, `type`, `length`, `features` and `include_shorts` filter the results, `focus` orders them, and `country` sets the country the search is made from.\n\n**With `analyze=true`:** the same search, with the same parameters and the same pages, then each video found is read and analysed against the query (`YouTubeAnalyzedVideo`): its likes, the exact day it was published, a summary, the people, places and subjects it mentions, its best moment for the query, and a relevance score. The videos come ranked: the best matches first or, with `focus=popularity`, the videos that answer the query, most viewed first. `max_results` is then also capped by your plan's limit. It takes longer and costs more than the search alone.\n\nSet `include_usage=true` to receive the `usage` block, with the request's token counts.\n\n**Partial results:** with `analyze=true`, if credits run out mid-analysis, the endpoint returns HTTP `402` with `status: \"partial\"`, the videos found in `data.results` (with their analysis when it was done), and `error_code: \"insufficient_credits_video_search\"`.",
         "operationId": "searchYouTube",
         "tags": [
           "Search"
@@ -3932,49 +3932,28 @@
                   "query": {
                     "type": "string",
                     "description": "Search query. Required, except with `cursor`.",
-                    "example": "What are the best practices for React development?"
+                    "example": "climate change"
                   },
                   "analyze": {
                     "type": "boolean",
-                    "default": true,
-                    "description": "`true`: analyse and rank the videos with AI. `false`: list YouTube's own results, without AI, with `cursor` pagination."
-                  },
-                  "use_enhanced_search": {
-                    "type": "boolean",
                     "default": false,
-                    "description": "Whether to use enhanced search"
+                    "description": "`false`: YouTube's own results. `true`: the same results, each video read, analysed against the query and ranked (`YouTubeAnalyzedVideo`)."
                   },
-                  "start_year": {
+                  "max_results": {
                     "type": "integer",
-                    "description": "Only videos published in or after this year",
-                    "example": 2020
-                  },
-                  "end_year": {
-                    "type": "integer",
-                    "description": "Only videos published in or before this year",
-                    "example": 2024
+                    "minimum": 1,
+                    "maximum": 100,
+                    "default": 20,
+                    "description": "Number of results. With `analyze=true`, also capped by your plan's limit."
                   },
                   "focus": {
                     "type": "string",
                     "enum": [
                       "relevance",
-                      "recency",
-                      "popularity",
-                      "brevity"
+                      "popularity"
                     ],
                     "default": "relevance",
-                    "description": "What comes first among the videos that match the query: the best matches (`relevance`), the most recent (`recency`), the most viewed (`popularity`) or the shortest (`brevity`). With a value other than `relevance`, `explanation` is empty. With `analyze=false`: `relevance` (YouTube's order) or `popularity` (most viewed first)."
-                  },
-                  "duration": {
-                    "type": "integer",
-                    "description": "Maximum duration in seconds: longer videos are left out",
-                    "example": 600
-                  },
-                  "max_results": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "description": "With `analyze=true`: maximum number of videos to analyse and return; when omitted, defaults to your plan's limit, and higher values are clamped to it. With `analyze=false`: from 1 to 100, default 20.",
-                    "example": 2
+                    "description": "`relevance`: YouTube's order (with `analyze=true`, the best matches first). `popularity`: most viewed first (with `analyze=true`, among the videos that answer the query)."
                   },
                   "upload_date": {
                     "type": "string",
@@ -3985,17 +3964,8 @@
                       "month",
                       "year"
                     ],
-                    "description": "With `analyze=false`: only videos uploaded in the last hour, today, this week, this month or this year.",
+                    "description": "Only videos uploaded in the last hour, today, this week, this month or this year.",
                     "example": "hour"
-                  },
-                  "include_shorts": {
-                    "type": "boolean",
-                    "default": true,
-                    "description": "With `analyze=false`: `false` leaves Shorts out of the results."
-                  },
-                  "cursor": {
-                    "type": "string",
-                    "description": "With `analyze=false`: the `next_cursor` of the previous call, for the next results. The query and filters travel in it."
                   },
                   "type": {
                     "type": "string",
@@ -4005,7 +3975,7 @@
                       "shorts"
                     ],
                     "default": "all",
-                    "description": "With `analyze=false`: `videos` leaves Shorts out, `shorts` searches Shorts only. Default `all`, as YouTube mixes them."
+                    "description": "`videos` leaves Shorts out, `shorts` searches Shorts only. Default `all`, as YouTube mixes them."
                   },
                   "length": {
                     "type": "string",
@@ -4014,7 +3984,7 @@
                       "medium",
                       "long"
                     ],
-                    "description": "With `analyze=false`: `short` under 3 minutes, `medium` 3 to 20 minutes, `long` over 20 minutes."
+                    "description": "`short` under 3 minutes, `medium` 3 to 20 minutes, `long` over 20 minutes."
                   },
                   "features": {
                     "type": "array",
@@ -4033,11 +4003,16 @@
                         "purchased"
                       ]
                     },
-                    "description": "With `analyze=false`: only videos with all these features: `hd`, `4k`, `subtitles` (subtitles or closed captions), `creative_commons`, `360`, `vr180`, `3d`, `hdr`, `location`, `purchased`.",
+                    "description": "Only videos with all these features: `hd`, `4k`, `subtitles` (subtitles or closed captions), `creative_commons`, `360`, `vr180`, `3d`, `hdr`, `location`, `purchased`.",
                     "example": [
                       "hd",
                       "subtitles"
                     ]
+                  },
+                  "include_shorts": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "`false` leaves Shorts out of the results."
                   },
                   "country": {
                     "type": "string",
@@ -4184,8 +4159,12 @@
                       "zw"
                     ],
                     "default": "us",
-                    "description": "With `analyze=false`: country the search is made from (ISO 3166-1 alpha-2): YouTube ranks its results for that country. Default `us`.",
+                    "description": "Country the search is made from (ISO 3166-1 alpha-2): YouTube ranks its results for that country. Default `us`.",
                     "example": "ca"
+                  },
+                  "cursor": {
+                    "type": "string",
+                    "description": "The `next_cursor` of the previous call, for the next results. The query and filters travel in it."
                   },
                   "include_usage": {
                     "type": "boolean",
@@ -4214,28 +4193,7 @@
                     "data": {
                       "oneOf": [
                         {
-                          "type": "object",
-                          "properties": {
-                            "results": {
-                              "type": "array",
-                              "items": {
-                                "$ref": "#/components/schemas/VideoSearchResult"
-                              }
-                            },
-                            "query": {
-                              "type": "string"
-                            },
-                            "total_found": {
-                              "type": "integer"
-                            },
-                            "explanation": {
-                              "type": "string"
-                            }
-                          },
-                          "title": "Analyzed results (analyze=true)"
-                        },
-                        {
-                          "title": "Listed results (analyze=false)",
+                          "title": "Listed results (analyze=false, the default)",
                           "type": "object",
                           "properties": {
                             "results": {
@@ -4254,7 +4212,35 @@
                             "next_cursor": {
                               "type": "string",
                               "nullable": true,
-                              "description": "Send it as `cursor`, with `analyze=false`, for the next results; `null` when YouTube has no more."
+                              "description": "Send it as `cursor` for the next results; `null` when YouTube has no more."
+                            }
+                          }
+                        },
+                        {
+                          "title": "Analyzed results (analyze=true)",
+                          "type": "object",
+                          "properties": {
+                            "results": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/YouTubeAnalyzedVideo"
+                              }
+                            },
+                            "query": {
+                              "type": "string"
+                            },
+                            "total_found": {
+                              "type": "integer",
+                              "description": "Number of results in this answer."
+                            },
+                            "next_cursor": {
+                              "type": "string",
+                              "nullable": true,
+                              "description": "Send it as `cursor`, with `analyze=true`, to analyse the next results; `null` when YouTube has no more."
+                            },
+                            "explanation": {
+                              "type": "string",
+                              "description": "Why the first video is the best match. Empty with `focus=popularity`."
                             }
                           }
                         }
@@ -4272,7 +4258,7 @@
             "$ref": "#/components/responses/BadRequest"
           },
           "402": {
-            "description": "Either the initial search request was denied for insufficient credits (`status: error`), or credits ran out mid-analysis after some videos were already processed (`status: partial`, partial results included).",
+            "description": "Either the request was denied for insufficient credits (`status: error`), or, with `analyze=true`, credits ran out during the analysis (`status: partial`, the videos found included).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4282,7 +4268,7 @@
                     },
                     {
                       "type": "object",
-                      "description": "Partial-results 402 \u2014 some videos were analyzed before credits ran out.",
+                      "description": "Partial results: with `analyze=true`, credits ran out during the analysis.",
                       "properties": {
                         "status": {
                           "type": "string",
@@ -4305,7 +4291,7 @@
                             "results": {
                               "type": "array",
                               "items": {
-                                "$ref": "#/components/schemas/VideoSearchResult"
+                                "$ref": "#/components/schemas/YouTubeAnalyzedVideo"
                               }
                             },
                             "query": {
@@ -4313,6 +4299,10 @@
                             },
                             "total_found": {
                               "type": "integer"
+                            },
+                            "next_cursor": {
+                              "type": "string",
+                              "nullable": true
                             },
                             "explanation": {
                               "type": "string"
@@ -10951,89 +10941,6 @@
           }
         ]
       },
-      "VideoSearchResult": {
-        "type": "object",
-        "properties": {
-          "title": {
-            "type": "string"
-          },
-          "url": {
-            "type": "string",
-            "format": "uri"
-          },
-          "description": {
-            "type": "string"
-          },
-          "thumbnail": {
-            "type": "string",
-            "format": "uri"
-          },
-          "channel": {
-            "type": "string"
-          },
-          "published_date": {
-            "type": "string",
-            "description": "Publication date"
-          },
-          "duration": {
-            "type": "number",
-            "description": "Duration in seconds"
-          },
-          "views": {
-            "type": "integer"
-          },
-          "likes": {
-            "type": "integer"
-          },
-          "relevance_score": {
-            "type": "number",
-            "description": "AI relevance score (0-1)"
-          },
-          "transcript_summary": {
-            "type": "string"
-          },
-          "people": {
-            "type": "array",
-            "description": "The people mentioned, by name.",
-            "items": {
-              "type": "string"
-            },
-            "example": [
-              "Sam Altman"
-            ]
-          },
-          "places": {
-            "type": "array",
-            "description": "The places mentioned, by name.",
-            "items": {
-              "type": "string"
-            },
-            "example": [
-              "San Francisco"
-            ]
-          },
-          "key_subjects": {
-            "type": "array",
-            "description": "The main subjects, in a few words each.",
-            "items": {
-              "type": "string"
-            },
-            "example": [
-              "AI regulation",
-              "Model pricing"
-            ]
-          },
-          "timestamp": {
-            "type": "number"
-          },
-          "relevant_text": {
-            "type": "string"
-          },
-          "query_relevance": {
-            "type": "string"
-          }
-        }
-      },
       "Namespace": {
         "type": "object",
         "properties": {
@@ -13325,8 +13232,14 @@
           },
           "published_text": {
             "type": "string",
-            "description": "When the video was published, as YouTube writes it, in English and relative to now: `12 minutes ago`, `3 days ago`, `Streamed 2 hours ago`. `/transcript` gives the exact date of a video.",
+            "description": "When the video was published, as YouTube writes it, in English and relative to now: `12 minutes ago`, `3 days ago`, `Streamed 2 hours ago`. With `analyze=true`, `published_date` gives the exact day; so does `/transcript`.",
             "example": "3 days ago"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the video was published, estimated from `published_text` at the time of the answer (UTC, to the minute): off by up to one unit of that text, an hour for `3 hours ago`, a year for `2 years ago`. Absent when YouTube writes no age (a live broadcast, an upcoming one).",
+            "example": "2026-12-17T21:14:00Z"
           },
           "channel": {
             "type": "string",
@@ -13355,6 +13268,80 @@
             "description": "A scheduled live broadcast or premiere that has not started."
           }
         }
+      },
+      "YouTubeAnalyzedVideo": {
+        "description": "A video of `/youtube/search` with `analyze=true`: the video as YouTube lists it, with what its own page gives and the analysis of what it says against the query.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/YouTubeListedVideo"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "likes": {
+                "type": "integer",
+                "description": "Like count. Absent when it could not be read."
+              },
+              "published_date": {
+                "type": "string",
+                "format": "date",
+                "description": "The day the video was published, as its page gives it.",
+                "example": "2026-12-17"
+              },
+              "relevance_score": {
+                "type": "number",
+                "description": "How well the video answers the query, from 0 to 1."
+              },
+              "transcript_summary": {
+                "type": "string",
+                "description": "What the video says, in a few sentences."
+              },
+              "people": {
+                "type": "array",
+                "description": "The people mentioned, by name.",
+                "items": {
+                  "type": "string"
+                },
+                "example": [
+                  "Sam Altman"
+                ]
+              },
+              "places": {
+                "type": "array",
+                "description": "The places mentioned, by name.",
+                "items": {
+                  "type": "string"
+                },
+                "example": [
+                  "San Francisco"
+                ]
+              },
+              "key_subjects": {
+                "type": "array",
+                "description": "The main subjects, in a few words each.",
+                "items": {
+                  "type": "string"
+                },
+                "example": [
+                  "AI regulation",
+                  "Model pricing"
+                ]
+              },
+              "timestamp": {
+                "type": "number",
+                "description": "Where the best moment for the query starts, in seconds."
+              },
+              "relevant_text": {
+                "type": "string",
+                "description": "What is said at that moment."
+              },
+              "query_relevance": {
+                "type": "string",
+                "description": "How the video answers the query."
+              }
+            }
+          }
+        ]
       },
       "YouTubeChannel": {
         "type": "object",

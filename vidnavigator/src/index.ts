@@ -9,8 +9,6 @@ import {
   transcriptFromJSON,
   FileInfo,
   FileInfoJSON,
-  VideoSearchResult,
-  VideoSearchResultJSON,
   FileSearchResult,
   FileSearchResultJSON,
   UsageData,
@@ -85,6 +83,8 @@ import {
   TikTokProfilePagination,
   YouTubeListedVideo,
   YouTubeListedVideoJSON,
+  YouTubeAnalyzedVideo,
+  YouTubeAnalyzedVideoJSON,
   YouTubeChannel,
   YouTubeChannelJSON,
   YouTubeLiveInfoRequest,
@@ -129,7 +129,7 @@ export type { FetchLike, FetchLikeResponse, FetchLikeReader } from './sse';
 export type { TaskStatus, PollableTask, PollOptions, JobOperation, SubmitOptions, RunOptions, JobInfo } from './jobs';
 
 /** SDK version (keep in sync with package.json) */
-export const SDK_VERSION = '4.2.0';
+export const SDK_VERSION = '5.0.0';
 
 /**
  * A LIVE room, and the start of a LIVE transcription (TikTok or YouTube), usually answer in 1-5 s,
@@ -371,46 +371,56 @@ export interface ExtractDataResult {
 }
 
 /**
- * What comes first among the videos that match the query: the best matches
- * (`relevance`), the most recent (`recency`), the most viewed (`popularity`)
- * or the shortest (`brevity`).
+ * Order of YouTube's search results: YouTube's order (`relevance`) or most viewed first
+ * (`popularity`). With {@link VidNavigatorClient.searchYouTube} and `analyze: true`: the best
+ * matches first (`relevance`), or the videos that answer the query, most viewed first
+ * (`popularity`).
  */
-export type YouTubeSearchFocus = 'relevance' | 'recency' | 'popularity' | 'brevity';
+export type YouTubeListFocus = 'relevance' | 'popularity';
 
 /**
- * The parameters of the AI search: {@link VidNavigatorClient.searchYouTube} with `analyze: true`
- * ({@link SearchYouTubeAIPayload}).
+ * What the analysis looks for in each video, with `analyze: true`: `standard` (the default) the
+ * moment that best answers the query; `support` or `oppose` a moment that backs or contradicts
+ * the query read as a statement; `example`, `explain` or `illustrate` a moment that gives an
+ * example of it, explains it or illustrates it.
  */
-export type SearchYouTubePayload = {
-  query: string;
-  use_enhanced_search?: boolean;
-  /** Only videos published in or after this year. */
-  start_year?: number;
-  /** Only videos published in or before this year. */
-  end_year?: number;
-  /** Defaults to `relevance`. With another value, `explanation` is empty. */
-  focus?: YouTubeSearchFocus;
-  /** Maximum duration in seconds: longer videos are left out. */
-  duration?: number;
-  max_results?: number;
-  include_usage?: boolean;
+export type YouTubeSearchPurpose = 'standard' | 'support' | 'oppose' | 'illustrate' | 'example' | 'explain';
+
+/**
+ * The parameters of {@link VidNavigatorClient.searchYouTube} with `analyze: true`
+ * ({@link SearchYouTubeAIPayload}): exactly those of the search without analysis
+ * ({@link ListYouTubeSearchPayload}: `query` or `cursor`, `max_results`, `focus`, `upload_date`,
+ * `type`, `length`, `features`, `include_shorts`, `country`, `include_usage`), and `purpose`.
+ * `max_results` is then also capped by your plan's limit.
+ */
+export type SearchYouTubePayload = ListYouTubeSearchPayload & {
+  /** Default `standard`. See {@link YouTubeSearchPurpose}. */
+  purpose?: YouTubeSearchPurpose;
 };
 
-/** Answer of the AI search: {@link VidNavigatorClient.searchYouTube} with `analyze: true`. */
+/** Answer of {@link VidNavigatorClient.searchYouTube} with `analyze: true`. */
 export type SearchYouTubeResult = {
-  results: VideoSearchResult[];
+  /**
+   * The videos found, each read and analysed against the query: the best matches first or, with
+   * `focus: 'popularity'`, the videos that answer the query, most viewed first.
+   */
+  results: YouTubeAnalyzedVideo[];
   query: string;
+  /** Number of results in this answer. */
   total_found: number;
+  /**
+   * Pass it as `cursor`, with `analyze: true`, to analyse the next results; `null` when YouTube
+   * has no more.
+   */
+  next_cursor: string | null;
+  /** Why the first video is the best match. Empty with `focus: 'popularity'`. */
   explanation?: string;
   usage?: UsageBlock;
-  /** Present when a 402 partial-results response is returned. */
+  /** `'partial'` when credits ran out mid-analysis (HTTP 402): the videos found are in `results`. */
   status?: 'success' | 'partial';
-  /** Present on partial results (e.g. `insufficient_credits_video_search`). */
+  /** Present on partial results: `insufficient_credits_video_search`. */
   error_code?: string;
 };
-
-/** Order of YouTube's own search results: YouTube's order (`relevance`) or most viewed first (`popularity`). */
-export type YouTubeListFocus = 'relevance' | 'popularity';
 
 /** Only videos uploaded in the last hour, today, this week, this month or this year. */
 export type YouTubeUploadDate = 'hour' | 'today' | 'week' | 'month' | 'year';
@@ -440,7 +450,11 @@ export type YouTubeFeature =
   | 'location'
   | 'purchased';
 
-/** Payload of {@link VidNavigatorClient.listYouTubeSearch}: `query`, or the `cursor` of a previous call. */
+/**
+ * Payload of {@link VidNavigatorClient.listYouTubeSearch} and of
+ * {@link VidNavigatorClient.searchYouTube}, with or without `analyze`: `query`, or the `cursor` of
+ * a previous call.
+ */
 export type ListYouTubeSearchPayload = {
   /** What to search for. Required, except with `cursor`. */
   query?: string;
@@ -489,31 +503,32 @@ export type ListYouTubeLivePayload = {
 };
 
 /**
- * Payload of {@link VidNavigatorClient.searchYouTube} for the AI search: `analyze: true` and the
- * parameters of the AI search. The answer is a {@link SearchYouTubeResult}.
+ * Payload of {@link VidNavigatorClient.searchYouTube} with analysis: `analyze: true` and the
+ * parameters of the search without analysis, plus `purpose`. The answer is a
+ * {@link SearchYouTubeResult}.
  */
 export type SearchYouTubeAIPayload = SearchYouTubePayload & {
-  /** `true`: the AI search, each video analysed and ranked against the query. */
+  /** `true`: the same search, each video found read, analysed against the query and ranked. */
   analyze: true;
 };
 
 /**
- * Payload of {@link VidNavigatorClient.searchYouTube} without AI, the default: YouTube's own
+ * Payload of {@link VidNavigatorClient.searchYouTube} without analysis, the default: YouTube's own
  * results, with the parameters of {@link VidNavigatorClient.listYouTubeSearch}. The answer is a
  * {@link ListYouTubeSearchResult}.
  */
 export type SearchYouTubeListPayload = ListYouTubeSearchPayload & {
-  /** `false` or left out: YouTube's own results, without AI. Pass `true` for the AI search. */
+  /** `false` or left out: YouTube's own results, without AI. Pass `true` to analyse them. */
   analyze?: false;
 };
 
 /**
  * Payload of {@link VidNavigatorClient.searchYouTube} when `analyze` is a `boolean` known only at
- * run time: {@link SearchYouTubeAIPayload} when it is `true`, {@link SearchYouTubeListPayload}
- * (with `analyze: false`) when it is `false`. The answer is a {@link SearchYouTubeResult} or a
- * {@link ListYouTubeSearchResult}.
+ * run time: the same parameters either way (`purpose` is used with `analyze: true` only). The
+ * answer is a {@link SearchYouTubeResult} when it is `true`, a {@link ListYouTubeSearchResult}
+ * when it is `false`.
  */
-export type SearchYouTubeFlagPayload = SearchYouTubeAIPayload | (ListYouTubeSearchPayload & { analyze: false });
+export type SearchYouTubeFlagPayload = SearchYouTubePayload & { analyze: boolean };
 
 /**
  * Answer of {@link VidNavigatorClient.searchYouTube} without AI (the default),
@@ -742,59 +757,19 @@ function youtubeListBody(payload: object | undefined, first: 'query' | 'channel'
   return given;
 }
 
-/** Parameters of the AI search only: `searchYouTube` refuses them without `analyze: true`. */
-const YOUTUBE_AI_SEARCH_ONLY: ReadonlyArray<keyof SearchYouTubePayload> = [
-  'use_enhanced_search',
-  'start_year',
-  'end_year',
-  'duration',
-];
-
-/** `focus` values of the AI search only: without AI, `focus` is `relevance` or `popularity`. */
-const YOUTUBE_AI_SEARCH_ONLY_FOCUS: ReadonlyArray<string> = ['recency', 'brevity'];
-
-/** Parameters of YouTube's own results only: `searchYouTube` refuses them with `analyze: true`. */
-const YOUTUBE_LIST_SEARCH_ONLY: ReadonlyArray<keyof ListYouTubeSearchPayload> = [
-  'upload_date',
-  'include_shorts',
-  'type',
-  'length',
-  'features',
-  'country',
-  'cursor',
-];
-
 /**
- * Which search `searchYouTube` makes: `true` for the AI search (`analyze: true`), `false` for
- * YouTube's own results (`analyze` false or left out). A parameter of the other search (one that
- * is neither undefined nor null) throws before anything is sent, in one message naming every such
- * parameter and the `analyze` they need; so does `analyze: true` without `query`.
+ * The body of `searchYouTube`: the fields that were given, as {@link youtubeListBody} keeps them
+ * (`query` or `cursor` needed), with `analyze` always sent, last, as `true` or `false`: an API
+ * that predates `analyze: false` as the default would otherwise analyse. `analyze` left out (or
+ * `null`) is `false`; a value that is not a boolean throws before anything is sent.
  */
-function youtubeSearchAnalyzes(payload: object | undefined): boolean {
-  const fields = (payload ?? {}) as Record<string, unknown>;
-  const given = (key: string) => fields[key] !== undefined && fields[key] !== null;
-  const refuse = (names: ReadonlyArray<string>, mode: string) => {
-    const other = names.filter(given);
-    if (other.length) {
-      throw new VidNavigatorError(`${other.join(', ')} ${other.length === 1 ? 'needs' : 'need'} ${mode}`);
-    }
-  };
-  const analyze = fields.analyze;
-  if (given('analyze') && typeof analyze !== 'boolean') {
-    throw new VidNavigatorError('analyze must be true (the AI search) or false (the search without AI, the default)');
+function youtubeSearchBody(payload: object | undefined): { body: Record<string, unknown>; analyze: boolean } {
+  const { analyze, ...rest } = (payload ?? {}) as Record<string, unknown>;
+  if (analyze !== undefined && analyze !== null && typeof analyze !== 'boolean') {
+    throw new VidNavigatorError('analyze must be true (the search, then each video analysed) or false (the search alone, the default)');
   }
-  if (analyze === true) {
-    refuse(YOUTUBE_LIST_SEARCH_ONLY, 'analyze: false (the search without AI)');
-    if (!(typeof fields.query === 'string' && fields.query)) {
-      throw new VidNavigatorError('Pass query: the AI search (analyze: true) needs one');
-    }
-    return true;
-  }
-  refuse(YOUTUBE_AI_SEARCH_ONLY, 'analyze: true (the AI search)');
-  if (typeof fields.focus === 'string' && YOUTUBE_AI_SEARCH_ONLY_FOCUS.includes(fields.focus)) {
-    throw new VidNavigatorError(`focus: '${fields.focus}' needs analyze: true (the AI search)`);
-  }
-  return false;
+  const flag = analyze === true;
+  return { body: { ...youtubeListBody(rest, 'query'), analyze: flag }, analyze: flag };
 }
 
 function requireSessionId(session_id: string): string {
@@ -1909,78 +1884,79 @@ export class VidNavigatorClient {
 
   //region --- Search ---
   /**
-   * Search YouTube with AI (`analyze: true`): each video analysed and ranked against the query
-   * (`POST /youtube/search` with `analyze: true`). Takes `use_enhanced_search`, `start_year`,
-   * `end_year`, `focus` (`'relevance'`, `'recency'`, `'popularity'` or `'brevity'`), `duration`,
-   * `max_results` and `include_usage`.
+   * Search YouTube, then analyse each video found (`analyze: true`): the same search as without
+   * `analyze`, with the same parameters (`query` or `cursor`, `max_results`, `focus`,
+   * `upload_date`, `type`, `length`, `features`, `include_shorts`, `country`, `include_usage`) and
+   * the same pages, then each video read and analysed against the query
+   * (`POST /youtube/search` with `analyze: true`). `purpose` sets what the analysis looks for.
    *
-   * If the account runs out of `residential_request` credits mid-search, the API
-   * returns HTTP 402 with `status: "partial"` and the videos analysed so far. The
-   * SDK surfaces that partial payload (results, `status: "partial"`, `error_code`,
-   * and `usage` when requested) instead of throwing.
+   * Each result is a {@link YouTubeAnalyzedVideo}: the listed video with its likes, the exact day
+   * it was published, a summary, the people, places and subjects it mentions, its best moment for
+   * the query and a relevance score. The best matches come first or, with
+   * `focus: 'popularity'`, the videos that answer the query, most viewed first. `max_results` is
+   * also capped by your plan's limit. Pass `next_cursor` back as `cursor`, with `analyze: true`,
+   * to analyse the next results.
    *
-   * A parameter of YouTube's own results (`upload_date`, `include_shorts`, `type`, `length`,
-   * `features`, `country`, `cursor`) throws `VidNavigatorError` before anything is sent, e.g.
-   * `cursor needs analyze: false (the search without AI)`; so does a missing `query`.
+   * If credits run out mid-analysis, the API answers HTTP 402 with `status: "partial"` and the
+   * videos found (with their analysis when it was done). The SDK returns that partial answer
+   * (`status: 'partial'`, `error_code`, `results`, `next_cursor`, and `usage` when asked) instead
+   * of throwing.
+   *
+   * Needs `query` or `cursor`: without one it throws `VidNavigatorError` before anything is sent.
    */
   searchYouTube(payload: SearchYouTubeAIPayload): Promise<SearchYouTubeResult>;
   /**
-   * Search YouTube without AI, the default (`analyze` false or left out): YouTube's own results,
-   * exactly as {@link VidNavigatorClient.listYouTubeSearch} returns them (`POST /youtube/search`
-   * with `analyze: false`), with the same parameters, a `cursor` for the next page and the same
-   * errors. Pass `analyze: true` for the AI search.
-   *
-   * A parameter of the AI search (`use_enhanced_search`, `start_year`, `end_year`, `duration`,
-   * `focus: 'recency'` or `'brevity'`) throws `VidNavigatorError` before anything is sent, e.g.
-   * `start_year needs analyze: true (the AI search)`.
+   * Search YouTube without analysis, the default (`analyze` false or left out): YouTube's own
+   * results, exactly as {@link VidNavigatorClient.listYouTubeSearch} returns them
+   * (`POST /youtube/search` with `analyze: false`), with the same parameters, a `cursor` for the
+   * next page and the same errors. Pass `analyze: true` to analyse the videos found.
    */
   searchYouTube(payload: SearchYouTubeListPayload): Promise<ListYouTubeSearchResult>;
   /**
    * Search YouTube with `analyze` given as a `boolean` that is not known in advance (a flag of
-   * yours): the AI search when it is `true`, YouTube's own results when it is `false`. The answer
-   * is either result; with `analyze: true` or no `analyze` written out, TypeScript knows which.
-   * The parameters of each search, and the local refusals, are those of the two forms above.
+   * yours): the same parameters either way; the videos analysed when it is `true`, YouTube's own
+   * results when it is `false`. The answer is either result; with `analyze: true` or no `analyze`
+   * written out, TypeScript knows which.
    */
   searchYouTube(payload: SearchYouTubeFlagPayload): Promise<SearchYouTubeResult | ListYouTubeSearchResult>;
   async searchYouTube(
     payload: SearchYouTubeFlagPayload | SearchYouTubeListPayload
   ): Promise<SearchYouTubeResult | ListYouTubeSearchResult> {
-    if (youtubeSearchAnalyzes(payload)) {
-      return this.searchYouTubeWithAI({ ...(payload as SearchYouTubeAIPayload), analyze: true });
-    }
-    const { analyze: _analyze, ...rest } = (payload ?? {}) as SearchYouTubeListPayload;
-    return this.listYouTubeSearch(rest);
+    const { body, analyze } = youtubeSearchBody(payload);
+    return analyze ? this.analyzeYouTubeSearch(body) : this.listYouTubeResults('/youtube/search', body);
   }
 
-  /** The AI search: posts the payload as given, with `analyze: true`, and parses the answer. */
-  private async searchYouTubeWithAI(payload: SearchYouTubeAIPayload): Promise<SearchYouTubeResult> {
+  /** `searchYouTube` with `analyze: true`: posts the body and parses the answer, a 402 partial one included. */
+  private async analyzeYouTubeSearch(body: Record<string, unknown>): Promise<SearchYouTubeResult> {
     let response: {
       status?: 'success' | 'partial';
       error_code?: string;
       data: {
-        results: VideoSearchResultJSON[];
+        results?: YouTubeAnalyzedVideoJSON[];
         query: string;
         total_found: number;
+        next_cursor?: string | null;
         explanation?: string;
       };
       usage?: UsageBlockJSON;
     };
 
     try {
-      response = await this.request('POST', '/youtube/search', payload);
+      response = await this.request('POST', '/youtube/search', body);
     } catch (error: any) {
-      const body = error?.details;
-      if (error instanceof PaymentRequiredError && body?.status === 'partial' && body?.data) {
-        response = body;
+      const details = error?.details;
+      if (error instanceof PaymentRequiredError && details?.status === 'partial' && details?.data) {
+        response = details;
       } else {
         throw error;
       }
     }
 
     return {
-      results: (response.data.results ?? []).map(VideoSearchResult.fromJSON),
+      results: (response.data.results ?? []).map(YouTubeAnalyzedVideo.fromJSON),
       query: response.data.query,
       total_found: response.data.total_found,
+      next_cursor: response.data.next_cursor ?? null,
       explanation: response.data.explanation,
       usage: response.usage ? UsageBlock.fromJSON(response.usage) : undefined,
       status: response.status,
@@ -1990,8 +1966,9 @@ export class VidNavigatorClient {
 
   /**
    * YouTube's own search results, without AI (`POST /youtube/search` with `analyze: false`): each
-   * video as YouTube lists it, with its title, length, views, age and channel, and Shorts and live
-   * broadcasts flagged. Up to 100 results per call (`max_results`, default 20). The same as
+   * video as YouTube lists it, with its title, length, views, age (`published_text`, and
+   * `published_at` worked out from it) and channel, and Shorts and live broadcasts flagged. Up to
+   * 100 results per call (`max_results`, default 20). The same as
    * {@link VidNavigatorClient.searchYouTube} without `analyze`.
    *
    * Filters: `upload_date`, `type` (`'all'`, `'videos'` without Shorts, `'shorts'` Shorts only),

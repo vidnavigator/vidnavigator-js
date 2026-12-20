@@ -12,12 +12,26 @@ export interface YouTubeListedVideoJSON {
   views?: number;
   live_viewers?: number;
   published_text?: string;
+  published_at?: string;
   channel?: string;
   channel_id?: string;
   channel_url?: string;
   is_short: boolean;
   is_live: boolean;
   is_upcoming: boolean;
+}
+
+export interface YouTubeAnalyzedVideoJSON extends YouTubeListedVideoJSON {
+  likes?: number;
+  published_date?: string;
+  relevance_score?: number;
+  transcript_summary?: string;
+  people?: string[];
+  places?: string[];
+  key_subjects?: string[];
+  timestamp?: number;
+  relevant_text?: string;
+  query_relevance?: string;
 }
 
 export interface YouTubeChannelJSON {
@@ -41,9 +55,9 @@ function copyPresent<T extends object>(target: T, source: object, keys: Readonly
 }
 
 /**
- * A video as YouTube lists it, in search results (`listYouTubeSearch()`, `listYouTubeLive()`) or on
- * a channel's page (`listYouTubeChannelVideos()`): no AI analysis, no transcript. A field YouTube
- * does not show for a video is absent.
+ * A video as YouTube lists it, in search results (`searchYouTube()` without `analyze`,
+ * `listYouTubeSearch()`, `listYouTubeLive()`) or on a channel's page (`listYouTubeChannelVideos()`):
+ * no AI analysis, no transcript. A field YouTube does not show for a video is absent.
  */
 export class YouTubeListedVideo {
   /** YouTube video ID. */
@@ -65,10 +79,18 @@ export class YouTubeListedVideo {
   live_viewers?: number;
   /**
    * When the video was published, as YouTube writes it, in English and relative to now:
-   * `'12 minutes ago'`, `'3 days ago'`, `'Streamed 2 hours ago'`. `getTranscript` gives the exact
-   * date of a video. Absent for a broadcast found by `listYouTubeLive()`.
+   * `'12 minutes ago'`, `'3 days ago'`, `'Streamed 2 hours ago'`. `getTranscript`, or
+   * `searchYouTube()` with `analyze: true` (`published_date`), gives the exact day of a video.
+   * Absent for a broadcast found by `listYouTubeLive()`.
    */
   published_text?: string;
+  /**
+   * When the video was published, as an ISO 8601 date-time in UTC (`'2026-12-17T21:14:00Z'`),
+   * worked out from `published_text` at the time of the answer: off by up to one unit of that text
+   * (an hour for `'3 hours ago'`, a year for `'2 years ago'`). Absent when YouTube writes no age
+   * (a live broadcast, an upcoming one).
+   */
+  published_at?: string;
   /** Channel name. Absent for a Short found by a search. */
   channel?: string;
   channel_id?: string;
@@ -91,6 +113,7 @@ export class YouTubeListedVideo {
       'views',
       'live_viewers',
       'published_text',
+      'published_at',
       'channel',
       'channel_id',
       'channel_url',
@@ -102,6 +125,55 @@ export class YouTubeListedVideo {
 
   static fromJSON(json: YouTubeListedVideoJSON): YouTubeListedVideo {
     return new YouTubeListedVideo(json);
+  }
+}
+
+/**
+ * A video of `searchYouTube()` with `analyze: true`: the {@link YouTubeListedVideo} the search
+ * found, with what the video's own page gives (`likes`, `published_date`) and the analysis of what
+ * it says against the query. A field that could not be read is absent, never `null`; a video the
+ * analysis did not reach (credits ran out mid-analysis) has the listed fields only.
+ */
+export class YouTubeAnalyzedVideo extends YouTubeListedVideo {
+  /** Like count. */
+  likes?: number;
+  /** The day the video was published, as its page gives it: `'2026-12-17'`. */
+  published_date?: string;
+  /** How well the video answers the query, from 0 to 1. */
+  relevance_score?: number;
+  /** What the video says, in a few sentences. */
+  transcript_summary?: string;
+  /** The people mentioned, by name: `['Sam Altman']`. */
+  people?: string[];
+  /** The places mentioned, by name: `['San Francisco']`. */
+  places?: string[];
+  /** The main subjects, in a few words each: `['AI regulation', 'Model pricing']`. */
+  key_subjects?: string[];
+  /** Where the best moment for the query starts, in seconds. */
+  timestamp?: number;
+  /** What is said at that moment. */
+  relevant_text?: string;
+  /** How the video answers the query. */
+  query_relevance?: string;
+
+  constructor(data: YouTubeAnalyzedVideoJSON) {
+    super(data);
+    copyPresent<YouTubeAnalyzedVideo>(this, data, [
+      'likes',
+      'published_date',
+      'relevance_score',
+      'transcript_summary',
+      'people',
+      'places',
+      'key_subjects',
+      'timestamp',
+      'relevant_text',
+      'query_relevance',
+    ]);
+  }
+
+  static fromJSON(json: YouTubeAnalyzedVideoJSON): YouTubeAnalyzedVideo {
+    return new YouTubeAnalyzedVideo(json);
   }
 }
 

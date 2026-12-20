@@ -625,17 +625,34 @@ const USAGE_DATA_JSON = {
   assert(noPeriod.subscription.planName === 'Explorer', 'UsageData without a subscription period still parses');
 }
 
-// --- VideoSearchResult ---
+// --- YouTubeAnalyzedVideo: a video of searchYouTube with analyze: true (5.0.0) ---
 {
-  const vsr = sdk.VideoSearchResult.fromJSON({
-    title: 'SR', url: 'https://x.com', relevance_score: 0.9,
-    people: [{ name: 'Bob' }], key_subjects: [{ name: 'KS' }],
-    timestamp: 42, query_relevance: 'high',
-  });
-  assert(vsr instanceof sdk.VideoSearchResult, 'VideoSearchResult instance');
-  assert(vsr instanceof sdk.VideoInfo, 'VideoSearchResult extends VideoInfo');
-  assert(vsr.people.length === 1 && vsr.people[0].name === 'Bob', 'VideoSearchResult.people');
-  assert(vsr.query_relevance === 'high', 'VideoSearchResult.query_relevance');
+  const json = {
+    id: 'abc123def45', url: 'https://www.youtube.com/watch?v=abc123def45', title: 'How transformers work',
+    thumbnail: 'https://i.ytimg.com/vi/abc123def45/hqdefault.jpg', description: 'Attention, step by step',
+    duration: 1265, views: 48213, published_text: '3 days ago', published_at: '2026-12-17T21:14:00Z',
+    channel: 'Example Channel', channel_id: 'UC0000000000000000000000', channel_url: 'https://www.youtube.com/@example_channel',
+    is_short: false, is_live: false, is_upcoming: false,
+    likes: 1520, published_date: '2026-12-17', relevance_score: 0.92, transcript_summary: 'Attention explained.',
+    people: ['Ada Example'], places: ['Example City'], key_subjects: ['Attention', 'Model pricing'],
+    timestamp: 42.5, relevant_text: 'Attention lets each word look at the others.', query_relevance: 'Explains the mechanism.',
+  };
+  const video = sdk.YouTubeAnalyzedVideo.fromJSON(json);
+  assert(video instanceof sdk.YouTubeAnalyzedVideo && video instanceof sdk.YouTubeListedVideo, 'YouTubeAnalyzedVideo extends YouTubeListedVideo');
+  assert(!(video instanceof sdk.VideoInfo), 'YouTubeAnalyzedVideo is not a VideoInfo');
+  assert(video.id === 'abc123def45' && video.published_text === '3 days ago' && video.published_at === '2026-12-17T21:14:00Z', 'YouTubeAnalyzedVideo: the listed fields, published_at included');
+  assert(video.is_short === false && video.is_live === false && video.is_upcoming === false, 'YouTubeAnalyzedVideo: listed flags');
+  assert(video.likes === 1520 && video.published_date === '2026-12-17' && video.relevance_score === 0.92, 'YouTubeAnalyzedVideo likes / published_date / relevance_score');
+  assert(video.transcript_summary === 'Attention explained.' && video.timestamp === 42.5 && video.relevant_text.startsWith('Attention') && video.query_relevance === 'Explains the mechanism.', 'YouTubeAnalyzedVideo analysis fields');
+  assert(video.people[0] === 'Ada Example' && video.places[0] === 'Example City' && video.key_subjects.length === 2 && video.key_subjects[1] === 'Model pricing', 'YouTubeAnalyzedVideo: people / places / key_subjects are names (strings), as the API sends them');
+  assert(JSON.stringify(video) === JSON.stringify(json), 'YouTubeAnalyzedVideo serializes as the API sent it, in the same order');
+
+  // A video the analysis did not reach (credits ran out): the listed fields only, the others absent.
+  const listedOnly = sdk.YouTubeAnalyzedVideo.fromJSON({ id: 'x', url: 'https://www.youtube.com/watch?v=x', views: 10, is_short: false, is_live: false, is_upcoming: false, likes: null, people: null });
+  for (const key of ['likes', 'published_date', 'relevance_score', 'transcript_summary', 'people', 'places', 'key_subjects', 'timestamp', 'relevant_text', 'query_relevance', 'published_at']) {
+    assert(!(key in listedOnly), `YouTubeAnalyzedVideo: ${key} absent (never null) when not sent`);
+  }
+  assert(sdk.VideoSearchResult === undefined, 'VideoSearchResult is removed in 5.0.0, no alias (YouTubeAnalyzedVideo replaces it)');
 }
 
 // --- FileSearchResult ---
@@ -656,15 +673,8 @@ const USAGE_DATA_JSON = {
   assert(fsr.namespaces[0].name === 'Meetings', 'FileSearchResult.namespaces[0].name');
 }
 
-// --- people / places / key_subjects arrive as names: read with `.name` ---
+// --- people / places / key_subjects of a file result arrive as names: read with `.name` ---
 {
-  const vsr = sdk.VideoSearchResult.fromJSON({
-    title: 'SR', url: 'https://x.com',
-    people: ['Sam Altman'], places: ['San Francisco'], key_subjects: ['AI regulation'],
-  });
-  assert(vsr.people[0].name === 'Sam Altman', 'VideoSearchResult.people: a name becomes { name }');
-  assert(vsr.places[0].name === 'San Francisco', 'VideoSearchResult.places: a name becomes { name }');
-  assert(vsr.key_subjects[0].name === 'AI regulation', 'VideoSearchResult.key_subjects: a name becomes { name }');
   const fsr = sdk.FileSearchResult.fromJSON({
     id: 'f1', name: 'call.mp3', status: 'completed',
     people: ['John Smith', { name: 'Ann', context: 'host' }], key_subjects: ['Pricing'],
@@ -686,6 +696,9 @@ const USAGE_DATA_JSON = {
   assert(video instanceof sdk.YouTubeListedVideo, 'YouTubeListedVideo.fromJSON returns YouTubeListedVideo');
   assert(video.id === 'HINeyiUpecg' && video.url.endsWith('HINeyiUpecg') && video.title === 'Live news', 'YouTubeListedVideo id / url / title');
   assert(video.duration === 313 && video.views === 3800000 && video.published_text === '3 days ago', 'YouTubeListedVideo duration / views / published_text');
+  assert(!('published_at' in video), 'YouTubeListedVideo: published_at absent when the API does not send it');
+  const dated = sdk.YouTubeListedVideo.fromJSON({ id: 'd1', url: 'https://www.youtube.com/watch?v=d1', published_text: '3 hours ago', published_at: '2026-12-20T09:00:00Z', is_short: false, is_live: false, is_upcoming: false });
+  assert(dated.published_at === '2026-12-20T09:00:00Z' && typeof dated.published_at === 'string', 'YouTubeListedVideo.published_at: the API\'s ISO date-time, kept as a string (5.0.0)');
   assert(video.channel === 'FRANCE 24' && video.channel_id.startsWith('UC') && video.channel_url.includes('@FRANCE24'), 'YouTubeListedVideo channel fields');
   assert(video.description === 'The latest news' && video.thumbnail.startsWith('https://'), 'YouTubeListedVideo description / thumbnail');
   assert(video.is_short === false && video.is_live === false && video.is_upcoming === false, 'YouTubeListedVideo flags');
@@ -1012,9 +1025,11 @@ async function runClientMethodTests() {
       return {
         status: 'success',
         data: {
-          results: [{ title: 'R1', url: 'https://youtube.com/watch?v=r1', relevance_score: 0.9 }],
+          results: [{ id: 'r1', title: 'R1', url: 'https://youtube.com/watch?v=r1', is_short: false, is_live: false, is_upcoming: false, relevance_score: 0.9 }],
           query: data.query,
           total_found: 1,
+          next_cursor: 'c-next',
+          explanation: 'R1 answers the query.',
         },
         usage: data.include_usage
           ? {
@@ -1235,7 +1250,7 @@ async function runClientMethodTests() {
   });
   assert(fileExtraction.file_info instanceof sdk.FileInfo, 'extractFileData parses file_info');
 
-  // searchYouTube with analyze: true (the AI search) hits /youtube/search, sends analyze: true,
+  // searchYouTube with analyze: true hits /youtube/search, sends analyze: true,
   // forwards focus/max_results/include_usage, parses usage.
   const yts = await client.searchYouTube({
     query: 'react hooks',
@@ -1249,27 +1264,24 @@ async function runClientMethodTests() {
   assert(calls[calls.length - 1].data.max_results === 2, 'searchYouTube sends max_results');
   assert(calls[calls.length - 1].data.focus === 'popularity', 'searchYouTube sends focus');
   assert(calls[calls.length - 1].data.include_usage === true, 'searchYouTube sends include_usage in body');
-  assert(yts.results[0] instanceof sdk.VideoSearchResult, 'searchYouTube parses results');
+  assert(yts.results[0] instanceof sdk.YouTubeAnalyzedVideo, 'searchYouTube parses results as YouTubeAnalyzedVideo');
+  assert(yts.next_cursor === 'c-next' && yts.explanation === 'R1 answers the query.', 'searchYouTube with analyze: true: next_cursor and explanation');
   assert(yts.usage instanceof sdk.UsageBlock, 'searchYouTube parses usage as UsageBlock');
   assert(yts.usage.analysis_tokens.total_tokens === 1000, 'searchYouTube usage.analysis_tokens');
 
-  // Every filter reaches the API as given, the `recency` focus included.
+  // The filters of the search without analysis reach the API as given, with analyze: true.
   await client.searchYouTube({
     query: 'react hooks',
     analyze: true,
-    use_enhanced_search: false,
-    focus: 'recency',
-    start_year: 2024,
-    end_year: 2025,
-    duration: 300,
+    upload_date: 'month',
+    length: 'medium',
+    purpose: 'explain',
   });
   {
     const sent = calls[calls.length - 1].data;
-    assert(sent.analyze === true, 'searchYouTube with AI filters sends analyze: true');
-    assert(sent.focus === 'recency', 'searchYouTube sends focus=recency');
-    assert(sent.start_year === 2024 && sent.end_year === 2025, 'searchYouTube sends start_year and end_year');
-    assert(sent.duration === 300, 'searchYouTube sends duration');
-    assert(sent.use_enhanced_search === false, 'searchYouTube sends use_enhanced_search');
+    assert(sent.analyze === true, 'searchYouTube with filters sends analyze: true');
+    assert(sent.upload_date === 'month' && sent.length === 'medium', 'searchYouTube with analyze: true sends upload_date and length');
+    assert(sent.purpose === 'explain', 'searchYouTube with analyze: true sends purpose');
   }
 
 }
@@ -2233,6 +2245,29 @@ async function runErrorMappingTests() {
   const partial = await client.searchYouTube({ query: 'q', analyze: true });
   assert(partial.status === 'partial', 'searchYouTube 402 partial results still surface (not InsufficientCreditsError)');
   assert(partial.error_code === 'insufficient_credits_video_search' && partial.query === 'q', 'searchYouTube partial result carries error_code and query');
+  assert(partial.next_cursor === null && partial.results.length === 0, 'searchYouTube partial result: next_cursor null when the API leaves it out');
+
+  // The 5.0 partial answer: the videos found, analysed or not, with next_cursor, explanation and usage.
+  nextError = axiosError(402, {
+    status: 'partial',
+    error_code: 'insufficient_credits_video_search',
+    message: 'Credits ran out during video analysis. Returning partial results.',
+    data: {
+      results: [
+        { id: 'a1', url: 'https://www.youtube.com/watch?v=a1', title: 'Analysed', is_short: false, is_live: false, is_upcoming: false, likes: 12, published_date: '2026-12-01', relevance_score: 0.7, people: ['Ada Example'] },
+        { id: 'b2', url: 'https://www.youtube.com/watch?v=b2', title: 'Not reached', views: 900, published_at: '2026-12-19T10:00:00Z', is_short: true, is_live: false, is_upcoming: false },
+      ],
+      query: 'q', total_found: 2, next_cursor: 'c-after', explanation: 'Partial results — credit limit reached during analysis.',
+    },
+    usage: { charges: [{ service_type: 'search_request', quantity: 1, credits: 0.01 }], total_credits: 0.01, credits_remaining_after: 0 },
+  });
+  const partialNew = await client.searchYouTube({ query: 'q', analyze: true, include_usage: true });
+  assert(partialNew.status === 'partial' && partialNew.error_code === 'insufficient_credits_video_search', 'searchYouTube 5.0 partial answer: status and error_code');
+  assert(partialNew.results.length === 2 && partialNew.results.every((v) => v instanceof sdk.YouTubeAnalyzedVideo), 'searchYouTube 5.0 partial answer: results are YouTubeAnalyzedVideo');
+  assert(partialNew.results[0].relevance_score === 0.7 && partialNew.results[0].people[0] === 'Ada Example', 'searchYouTube 5.0 partial answer: an analysed video has its analysis');
+  assert(!('relevance_score' in partialNew.results[1]) && partialNew.results[1].is_short === true && partialNew.results[1].published_at === '2026-12-19T10:00:00Z', 'searchYouTube 5.0 partial answer: a video not reached has the listed fields only');
+  assert(partialNew.next_cursor === 'c-after' && partialNew.total_found === 2 && partialNew.explanation.startsWith('Partial'), 'searchYouTube 5.0 partial answer: next_cursor, total_found, explanation');
+  assert(partialNew.usage instanceof sdk.UsageBlock && partialNew.usage.credits_remaining_after === 0, 'searchYouTube 5.0 partial answer: usage');
 
   nextError = axiosError(402, { status: 'error', error: 'insufficient_credits', error_code: 'insufficient_credits', message: 'Not enough credits.' });
   const noCredits = await client.searchYouTube({ query: 'q', analyze: true }).catch((err) => err);
@@ -3258,28 +3293,59 @@ async function runYouTubeListTests() {
 
   await client.searchYouTube({ query: 'france news', analyze: false });
   assert(JSON.stringify(sentBody()) === JSON.stringify({ query: 'france news', analyze: false }), `searchYouTube with analyze: false sends analyze: false once, last (${JSON.stringify(sentBody())})`);
-  await client.searchYouTube({ analyze: false, query: 'france news', focus: 'relevance', start_year: undefined, cursor: null });
+  await client.searchYouTube({ analyze: false, query: 'france news', focus: 'relevance', upload_date: undefined, cursor: null });
   assert(JSON.stringify(sentBody()) === JSON.stringify({ query: 'france news', focus: 'relevance', analyze: false }), `searchYouTube without AI leaves out the fields not given (${JSON.stringify(sentBody())})`);
   await client.searchYouTube({ cursor: 'c-page-2' });
   assert(JSON.stringify(sentBody()) === JSON.stringify({ cursor: 'c-page-2', analyze: false }), 'searchYouTube with a cursor sends the cursor alone, with analyze: false');
   await client.searchYouTube({ query: 'france news', analyze: null });
   assert(sentBody().analyze === false, 'searchYouTube with analyze: null is the default, without AI');
 
-  // --- searchYouTube with analyze: true: the AI search, analyze: true sent explicitly ---
-  const aiJSON = { title: 'How transformers work', url: 'https://www.youtube.com/watch?v=t1', relevance_score: 0.92, transcript_summary: 'Attention explained.' };
+  // --- searchYouTube with analyze: true (5.0.0): the same search and parameters, then the analysis ---
+  const aiJSON = {
+    ...videoJSON, published_at: '2026-12-17T21:14:00Z',
+    likes: 120, published_date: '2026-12-17', relevance_score: 0.92, transcript_summary: 'Attention explained.',
+    people: ['Ada Example'], places: ['Example City'], key_subjects: ['Attention'], timestamp: 42, relevant_text: 'Attention is...', query_relevance: 'Explains it.',
+  };
   http.on('POST /youtube/search', [200, {
     status: 'success',
-    data: { results: [aiJSON], query: 'how transformers work', total_found: 1, explanation: 'One video matches.' },
+    data: { results: [aiJSON, shortJSON], query: 'how transformers work', total_found: 2, next_cursor: 'c-ai-2', explanation: 'One video matches.' },
     usage,
   }]);
-  const aiPayload = { query: 'how transformers work', use_enhanced_search: true, start_year: 2021, end_year: 2023, focus: 'brevity', duration: 300, max_results: 4, include_usage: true };
+  // Every parameter of the search without analysis, and purpose, travel as given, analyze: true last.
+  const aiPayload = {
+    query: 'how transformers work', max_results: 4, focus: 'popularity', upload_date: 'year', type: 'videos', length: 'medium',
+    features: ['hd', 'subtitles'], include_shorts: false, country: 'fr', purpose: 'support', include_usage: true,
+  };
   const ranked = await client.searchYouTube({ ...aiPayload, analyze: true });
-  assert(http.last().url === '/youtube/search' && JSON.stringify(sentBody()) === JSON.stringify({ ...aiPayload, analyze: true }), `searchYouTube with analyze: true sends the AI parameters and analyze: true (${JSON.stringify(sentBody())})`);
-  assert(ranked.results.length === 1 && ranked.results[0] instanceof sdk.VideoSearchResult && ranked.results[0].relevance_score === 0.92, 'searchYouTube with analyze: true parses results as VideoSearchResult');
-  assert(ranked.explanation === 'One video matches.' && ranked.total_found === 1 && ranked.usage instanceof sdk.UsageBlock, 'searchYouTube with analyze: true: explanation / total_found / usage');
-  assert(!('next_cursor' in ranked), 'searchYouTube with analyze: true has no next_cursor');
-  await client.searchYouTube({ analyze: true, query: 'q', cursor: undefined, country: undefined });
-  assert(JSON.stringify(sentBody()) === JSON.stringify({ analyze: true, query: 'q' }), `searchYouTube with analyze: true: undefined list fields are not given, nothing else added (${JSON.stringify(sentBody())})`);
+  assert(http.last().url === '/youtube/search' && JSON.stringify(sentBody()) === JSON.stringify({ ...aiPayload, analyze: true }), `searchYouTube with analyze: true sends the parameters of the search and analyze: true (${JSON.stringify(sentBody())})`);
+  assert(ranked.results.length === 2 && ranked.results.every((v) => v instanceof sdk.YouTubeAnalyzedVideo && v instanceof sdk.YouTubeListedVideo), 'searchYouTube with analyze: true parses results as YouTubeAnalyzedVideo');
+  {
+    const [best, plain] = ranked.results;
+    assert(best.id === 'HINeyiUpecg' && best.views === 3400 && best.published_text === '3 days ago' && best.published_at === '2026-12-17T21:14:00Z', 'searchYouTube with analyze: true: the listed fields of each video');
+    assert(best.likes === 120 && best.published_date === '2026-12-17' && best.relevance_score === 0.92 && best.people[0] === 'Ada Example' && best.timestamp === 42, 'searchYouTube with analyze: true: the analysis of each video');
+    assert(plain.is_short === true && !('relevance_score' in plain) && !('likes' in plain), 'searchYouTube with analyze: true: a field the API leaves out stays absent');
+  }
+  assert(ranked.next_cursor === 'c-ai-2' && ranked.explanation === 'One video matches.' && ranked.total_found === 2 && ranked.usage instanceof sdk.UsageBlock, 'searchYouTube with analyze: true: next_cursor / explanation / total_found / usage');
+  assert(ranked.status === 'success' && ranked.error_code === undefined, 'searchYouTube with analyze: true: status success, no error_code');
+
+  // The next page: the cursor alone, with analyze: true; the end of the list.
+  http.on('POST /youtube/search', [200, { status: 'success', data: { results: [aiJSON], query: 'how transformers work', total_found: 1, next_cursor: null, explanation: '' } }]);
+  const rankedNext = await client.searchYouTube({ cursor: 'c-ai-2', analyze: true });
+  assert(JSON.stringify(sentBody()) === JSON.stringify({ cursor: 'c-ai-2', analyze: true }), `searchYouTube with analyze: true and a cursor sends the cursor alone (${JSON.stringify(sentBody())})`);
+  assert(rankedNext.next_cursor === null && rankedNext.usage === undefined, 'searchYouTube with analyze: true: next_cursor null at the end, no usage when not asked');
+  http.on('POST /youtube/search', [200, { status: 'success', data: { query: 'nothing', total_found: 0, explanation: 'No videos found matching your search criteria' } }]);
+  const rankedNone = await client.searchYouTube({ query: 'nothing', analyze: true });
+  assert(Array.isArray(rankedNone.results) && rankedNone.results.length === 0 && rankedNone.next_cursor === null, 'searchYouTube with analyze: true: results and next_cursor default when the API leaves them out');
+
+  // Only the fields given are sent; analyze: true goes last, once.
+  await client.searchYouTube({ analyze: true, query: 'q', cursor: undefined, country: undefined, purpose: null });
+  assert(JSON.stringify(sentBody()) === JSON.stringify({ query: 'q', analyze: true }), `searchYouTube with analyze: true: undefined fields are not sent, nothing else added (${JSON.stringify(sentBody())})`);
+
+  // analyze from a boolean flag: the same body either way, analyze sent as given.
+  for (const flag of [true, false]) {
+    await client.searchYouTube({ query: 'q', upload_date: 'week', analyze: flag });
+    assert(JSON.stringify(sentBody()) === JSON.stringify({ query: 'q', upload_date: 'week', analyze: flag }), `searchYouTube with analyze: ${flag} from a flag sends the same parameters (${JSON.stringify(sentBody())})`);
+  }
 
   // --- listYouTubeLive: the body, then the parsed answer ---
   const liveJSON = {
@@ -3364,50 +3430,36 @@ async function runYouTubeListTests() {
     const err = await client.listYouTubeChannelVideos(bad).catch((e) => e);
     assert(err instanceof sdk.VidNavigatorError && err.message.includes('channel') && err.message.includes('cursor'), `listYouTubeChannelVideos refuses ${JSON.stringify(bad)} locally`);
   }
-  for (const bad of [undefined, {}, { query: '' }, { analyze: false }, { query: '   ', analyze: false, country: 'fr' }]) {
+  // searchYouTube needs query or cursor, with or without analyze (5.0.0: the same rule both ways).
+  for (const bad of [
+    undefined, {}, { query: '' }, { analyze: false }, { query: '   ', analyze: false, country: 'fr' },
+    { analyze: true }, { analyze: true, query: '' }, { analyze: true, query: '   ' }, { analyze: true, query: null, cursor: null },
+    { analyze: true, cursor: '' }, { analyze: true, max_results: 5, purpose: 'support', upload_date: 'week' },
+  ]) {
     const err = await client.searchYouTube(bad).catch((e) => e);
-    assert(err instanceof sdk.VidNavigatorError && !(err instanceof sdk.BadRequestError) && err.message.includes('query') && err.message.includes('cursor'), `searchYouTube without AI refuses ${JSON.stringify(bad)} locally, as listYouTubeSearch`);
+    assert(err instanceof sdk.VidNavigatorError && !(err instanceof sdk.BadRequestError) && err.message === 'Pass query, or the cursor of a previous call', `searchYouTube refuses ${JSON.stringify(bad)} locally, as listYouTubeSearch (${err && err.message})`);
   }
-
-  // --- searchYouTube: a parameter of the other search is refused locally, naming it and the analyze it needs ---
-  // Given = neither undefined nor null: use_enhanced_search: false and include_shorts: false are given.
-  const aiOnly = [['use_enhanced_search', false], ['start_year', 2021], ['end_year', 2023], ['duration', 300]];
-  for (const [name, value] of aiOnly) {
-    for (const payload of [{ query: 'q', [name]: value }, { query: 'q', analyze: false, [name]: value }]) {
-      const err = await client.searchYouTube(payload).catch((e) => e);
-      assert(err instanceof sdk.VidNavigatorError && !(err instanceof sdk.BadRequestError) && err.message === `${name} needs analyze: true (the AI search)`, `searchYouTube without AI refuses ${name} locally (${err && err.message})`);
-    }
-  }
-  for (const focus of ['recency', 'brevity']) {
-    const err = await client.searchYouTube({ query: 'q', focus }).catch((e) => e);
-    assert(err instanceof sdk.VidNavigatorError && err.message === `focus: '${focus}' needs analyze: true (the AI search)`, `searchYouTube without AI refuses focus: '${focus}' locally (${err && err.message})`);
-  }
-  const listOnly = [['upload_date', 'week'], ['include_shorts', false], ['type', 'shorts'], ['length', 'long'], ['features', ['hd']], ['country', 'fr'], ['cursor', 'c-page-2']];
-  for (const [name, value] of listOnly) {
-    const err = await client.searchYouTube({ query: 'q', analyze: true, [name]: value }).catch((e) => e);
-    assert(err instanceof sdk.VidNavigatorError && !(err instanceof sdk.BadRequestError) && err.message === `${name} needs analyze: false (the search without AI)`, `searchYouTube with analyze: true refuses ${name} locally (${err && err.message})`);
-  }
-  {
-    // One message names every parameter of the other search; the focus value is checked after them.
-    const several = await client.searchYouTube({ query: 'q', start_year: 2021, duration: 300, focus: 'recency' }).catch((e) => e);
-    assert(several instanceof sdk.VidNavigatorError && several.message === 'start_year, duration need analyze: true (the AI search)', `searchYouTube names every AI parameter given in one message (${several && several.message})`);
-    const severalList = await client.searchYouTube({ query: 'q', analyze: true, cursor: 'c', country: 'fr' }).catch((e) => e);
-    assert(severalList instanceof sdk.VidNavigatorError && severalList.message === 'country, cursor need analyze: false (the search without AI)', `searchYouTube names every list parameter given in one message (${severalList && severalList.message})`);
-    for (const analyze of ['true', 1, 'yes']) {
-      const err = await client.searchYouTube({ query: 'q', analyze }).catch((e) => e);
-      assert(err instanceof sdk.VidNavigatorError && err.message.includes('analyze must be true') && err.message.includes('false'), `searchYouTube refuses analyze: ${JSON.stringify(analyze)} locally`);
-    }
-  }
-  // The AI search needs query; a list parameter is named first, as above.
-  for (const bad of [{ analyze: true }, { analyze: true, query: '' }, { analyze: true, query: undefined }, { analyze: true, query: null }, { analyze: true, max_results: 5 }]) {
-    const err = await client.searchYouTube(bad).catch((e) => e);
-    assert(err instanceof sdk.VidNavigatorError && !(err instanceof sdk.BadRequestError) && err.message === 'Pass query: the AI search (analyze: true) needs one', `searchYouTube with analyze: true refuses ${JSON.stringify(bad)} locally (${err && err.message})`);
-  }
-  {
-    const listFirst = await client.searchYouTube({ analyze: true, cursor: 'c' }).catch((e) => e);
-    assert(listFirst instanceof sdk.VidNavigatorError && listFirst.message === 'cursor needs analyze: false (the search without AI)', `searchYouTube with analyze: true and a cursor but no query names the cursor (${listFirst && listFirst.message})`);
+  for (const analyze of ['true', 1, 'yes']) {
+    const err = await client.searchYouTube({ query: 'q', analyze }).catch((e) => e);
+    assert(err instanceof sdk.VidNavigatorError && err.message.includes('analyze must be true') && err.message.includes('false'), `searchYouTube refuses analyze: ${JSON.stringify(analyze)} locally`);
   }
   assert(http.calls.length === before, 'refused YouTube list calls never reach the API');
+
+  // 5.0.0: no refusal by mode left. Every parameter works with and without analyze, and the
+  // parameters the API removed (start_year, end_year, duration, use_enhanced_search, focus
+  // recency / brevity) are not checked by the SDK: the API refuses them with a 400.
+  http.on('POST /youtube/search', [200, { status: 'success', data: { results: [], query: 'q', total_found: 0, next_cursor: null } }]);
+  for (const analyze of [true, false]) {
+    for (const [name, value] of [['upload_date', 'week'], ['include_shorts', false], ['type', 'shorts'], ['length', 'long'], ['features', ['hd']], ['country', 'fr'], ['cursor', 'c-page-2']]) {
+      const res = await client.searchYouTube({ query: 'q', analyze, [name]: value }).catch((e) => e);
+      assert(!(res instanceof Error) && JSON.stringify(sentBody()[name]) === JSON.stringify(value) && sentBody().analyze === analyze, `searchYouTube with analyze: ${analyze} sends ${name} (${res instanceof Error ? res.message : 'ok'})`);
+    }
+  }
+  for (const [name, value] of [['start_year', 2021], ['end_year', 2023], ['duration', 300], ['use_enhanced_search', true], ['focus', 'recency'], ['focus', 'brevity']]) {
+    http.on('POST /youtube/search', [400, { status: 'error', error: 'invalid_parameter', message: `${name} was removed` }]);
+    const err = await client.searchYouTube({ query: 'q', analyze: true, [name]: value }).catch((e) => e);
+    assert(err instanceof sdk.BadRequestError && err.error_code === 'invalid_parameter' && sentBody()[name] === value, `searchYouTube passes the removed ${name}: ${JSON.stringify(value)} through, and the API's 400 throws BadRequestError (${err && err.message})`);
+  }
 
   // --- Errors: by HTTP status, with the API's code in error_code ---
   const cases = [
