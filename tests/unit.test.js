@@ -93,6 +93,10 @@ try {
   const seg = sdk.TranscriptSegment.fromJSON({ text: 'hello', start: 0.5, end: 1.5 });
   assert(seg instanceof sdk.TranscriptSegment, 'TranscriptSegment instance');
   assert(seg.text === 'hello' && seg.start === 0.5 && seg.end === 1.5, 'TranscriptSegment fields');
+  assert(!('speaker' in seg) && JSON.stringify(seg) === '{"text":"hello","start":0.5,"end":1.5}', 'TranscriptSegment without a speaker: no such key, on the instance or in its JSON');
+
+  const labelled = sdk.TranscriptSegment.fromJSON({ text: 'hello', start: 0.5, end: 1.5, speaker: 'A' });
+  assert(labelled.speaker === 'A' && labelled.toJSON().speaker === 'A', 'TranscriptSegment.speaker');
 }
 
 // --- transcriptFromJSON ---
@@ -1614,6 +1618,69 @@ async function runOperationTests() {
     const item = sdk.CarouselVideoResult.fromJSON({ index: 1, status: 'success', transcript: [], transcript_error: why });
     assert(item.transcript_error.message === why.message, 'CarouselVideoResult.transcript_error');
     assert(sdk.CarouselVideoResult.fromJSON({ index: 1, transcript: [] }).transcript_error === undefined, 'CarouselVideoResult without transcript_error');
+  }
+
+  // ── include_speakers: sent only when given, the labels and speakers_error exposed ──
+  {
+    const video_url = 'https://x.com/v';
+    const video_info = { title: 'Interview' };
+    const plain = [{ text: 'Who is with us?', start: 0, end: 1.5 }, { text: 'Hi.', start: 1.6, end: 2 }];
+    const labelled = [{ ...plain[0], speaker: 'A' }, { ...plain[1], speaker: 'B' }];
+    const speakers_error = {
+      error: 'speakers_not_available',
+      message: 'The speakers of this video could not be told apart. The transcript is returned without speaker labels.',
+    };
+    const plan = (result) => api.plan([{ task_status: 'completed', result }]);
+    // The body as it leaves: JSON drops an undefined key.
+    const sent = () => JSON.stringify(api.calls.filter((c) => c.url === '/transcribe/async').pop().data);
+    const ways = {
+      'transcribe()': (input) => client.transcribe(input, FAST),
+      'transcribe.submit()': async (input) => (await client.transcribe.submit(input)).result(FAST),
+      'transcribeVideo()': (input) => client.transcribeVideo(input, FAST),
+    };
+
+    for (const [name, run] of Object.entries(ways)) {
+      for (const include_speakers of [true, false]) {
+        plan({ video_info, transcript: labelled });
+        await run({ video_url, include_speakers });
+        assert(sent() === JSON.stringify({ video_url, include_speakers }), `${name} sends include_speakers: ${include_speakers}`);
+      }
+      for (const input of [{ video_url }, { video_url, include_speakers: undefined }]) {
+        plan({ video_info, transcript: plain });
+        await run(input);
+        assert(sent() === JSON.stringify({ video_url }), `${name} does not send include_speakers when it is ${'include_speakers' in input ? 'undefined' : 'left out'}`);
+      }
+
+      plan({ video_info, transcript: labelled });
+      const told = await run({ video_url, include_speakers: true });
+      assert(told.transcript.map((s) => `${s.speaker}: ${s.text}`).join('|') === 'A: Who is with us?|B: Hi.', `${name}: each segment has its speaker`);
+      assert(!('speakers_error' in told), `${name}: no speakers_error when the speakers were told apart`);
+
+      plan({ video_info, transcript: plain, speakers_error });
+      const untold = await run({ video_url, include_speakers: true });
+      assert(untold.speakers_error.error === 'speakers_not_available' && untold.speakers_error.message === speakers_error.message, `${name}: speakers_error`);
+      assert(untold.transcript.length === 2 && untold.transcript.every((s) => !('speaker' in s)), `${name}: with speakers_error, the transcript has no labels`);
+
+      plan({ video_info, transcript: plain });
+      const without = await run({ video_url });
+      assert(!('speakers_error' in without) && JSON.stringify(without.transcript) === JSON.stringify(plain), `${name}: without the option, the result is what it was`);
+    }
+
+    plan({ video_info, transcript: 'A: Who is with us?\nB: Hi.' });
+    const text = await client.transcribe({ video_url, transcript_text: true, include_speakers: true }, FAST);
+    assert(text.transcript === 'A: Who is with us?\nB: Hi.', 'transcribe: with transcript_text, one line per speaker turn');
+
+    plan({
+      carousel_info: { video_count: 2 },
+      videos: [
+        { index: 1, status: 'success', transcript: labelled },
+        { index: 2, status: 'success', transcript: plain, speakers_error },
+      ],
+    });
+    const { videos } = await client.transcribe({ video_url, all_videos: true, include_speakers: true }, FAST);
+    assert(sent() === JSON.stringify({ video_url, all_videos: true, include_speakers: true }), 'transcribe sends include_speakers with all_videos');
+    assert(videos[0].transcript.map((s) => s.speaker).join() === 'A,B' && !('speakers_error' in videos[0]), 'CarouselVideoResult: the labels of a video');
+    assert(videos[1].speakers_error.error === 'speakers_not_available' && videos[1].transcript.every((s) => !('speaker' in s)), 'CarouselVideoResult.speakers_error');
   }
 
   // ── tweetStatement with include_scenes: sent only when true ──
