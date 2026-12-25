@@ -6,6 +6,7 @@ import {
   VideoInfoJSON,
   TranscriptSegmentJSON,
   TranscriptOutput,
+  SpeakersError,
   transcriptFromJSON,
   FileInfo,
   FileInfoJSON,
@@ -129,7 +130,7 @@ export type { FetchLike, FetchLikeResponse, FetchLikeReader } from './sse';
 export type { TaskStatus, PollableTask, PollOptions, JobOperation, SubmitOptions, RunOptions, JobInfo } from './jobs';
 
 /** SDK version (keep in sync with package.json) */
-export const SDK_VERSION = '5.0.0';
+export const SDK_VERSION = '5.1.0';
 
 /**
  * A LIVE room, and the start of a LIVE transcription (TikTok or YouTube), usually answer in 1-5 s,
@@ -177,6 +178,12 @@ export type TranscribeVideoPayload = {
   video_url: string;
   transcript_text?: boolean;
   all_videos?: boolean;
+  /**
+   * Add a `speaker` label (`'A'`, `'B'`, ...) to each segment. The labels tell the voices of the
+   * video apart; they do not identify people. With `transcript_text`, the text has one line per
+   * speaker turn, each starting with its label (`A: ...`). Default `false`.
+   */
+  include_speakers?: boolean;
   include_usage?: boolean;
 } & WebhookOption;
 
@@ -193,6 +200,12 @@ export type TranscribeInput = {
   transcript_text?: boolean;
   /** Instagram carousel posts only: transcribe every video in the post. */
   all_videos?: boolean;
+  /**
+   * Add a `speaker` label (`'A'`, `'B'`, ...) to each segment. The labels tell the voices of the
+   * video apart; they do not identify people. With `transcript_text`, the text has one line per
+   * speaker turn, each starting with its label (`A: ...`). Default `false`.
+   */
+  include_speakers?: boolean;
 } & WebhookOption;
 
 /** Input for {@link VidNavigatorClient.watch}. A plain string is treated as `video_url`. */
@@ -265,6 +278,11 @@ export type TranscribeVideoSingleResult = {
   transcript: TranscriptOutput;
   /** Present when `transcript` is empty: the video has no sound, or nothing is said in it. */
   transcript_error?: WatchTranscriptError;
+  /**
+   * Present only with `include_speakers`, when the speakers of the video could not be told apart:
+   * `transcript` then comes without `speaker` labels.
+   */
+  speakers_error?: SpeakersError;
   usage?: UsageBlock;
 };
 
@@ -649,7 +667,12 @@ export type ExtractFileDataMultipartPayload = {
 
 function parseTranscribeData(
   inner:
-    | { video_info: VideoInfoJSON; transcript: TranscriptSegmentJSON[] | string; transcript_error?: WatchTranscriptError }
+    | {
+        video_info: VideoInfoJSON;
+        transcript: TranscriptSegmentJSON[] | string;
+        transcript_error?: WatchTranscriptError;
+        speakers_error?: SpeakersError;
+      }
     | { carousel_info: CarouselInfoJSON; videos: CarouselVideoResultJSON[] },
   usage?: UsageBlock
 ): TranscribeVideoResult {
@@ -664,11 +687,13 @@ function parseTranscribeData(
     video_info: VideoInfoJSON;
     transcript: TranscriptSegmentJSON[] | string;
     transcript_error?: WatchTranscriptError;
+    speakers_error?: SpeakersError;
   };
   return {
     video_info: VideoInfo.fromJSON(single.video_info),
     transcript: transcriptFromJSON(single.transcript)!,
     ...(single.transcript_error ? { transcript_error: single.transcript_error } : {}),
+    ...(single.speakers_error ? { speakers_error: single.speakers_error } : {}),
     usage,
   };
 }

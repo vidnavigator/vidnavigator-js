@@ -167,6 +167,23 @@ const tweet = await vn.getTranscript({
 });
 ```
 
+To know which voice says what, pass `include_speakers: true` to `transcribe`: each segment then has a `speaker` label.
+
+```ts
+const interview = await vn.transcribe({
+  video_url: 'https://www.tiktok.com/@example_user/video/7300000000000000000',
+  include_speakers: true,
+});
+
+if (Array.isArray(interview.transcript)) {
+  for (const seg of interview.transcript) console.log(`${seg.speaker}: ${seg.text}`);
+}
+// A: Welcome back. Who is with us today?
+// B: Hi, thanks for having me.
+```
+
+The label tells voices apart, it does not identify people. When the speakers could not be told apart, the transcript comes without labels and `speakers_error` is set (`speakers_not_available`). With `transcript_text: true`, the text has one line per speaker turn, each starting with its label (`A: ...`).
+
 ### 2b. Watch a video: scenes next to the transcript
 
 `vn.watch()` reads what a video **shows**, next to what it says. The result holds the transcript and a list of scenes: for each one, when it starts and ends, a description of the picture, and the text readable on screen. It works with every platform `getTranscript` and `transcribe` support, and runs as a [background job](#3-background-jobs-one-call-or-many-at-once).
@@ -1207,7 +1224,7 @@ All methods return a `Promise`. Responses are automatically parsed into typed mo
 | Method | Description |
 |--------|-------------|
 | `getTranscript(payload)` | Get a transcript for any supported video; auto-detects the platform from the URL (note: Instagram uses `transcribeVideo`) |
-| `transcribe(urlOrInput, options?)` | Speech-to-text of any length. Input: `video_url`, `transcript_text`, `all_videos` (Instagram carousels), `webhook_url`. See [Background jobs](#background-jobs) |
+| `transcribe(urlOrInput, options?)` | Speech-to-text of any length. Input: `video_url`, `transcript_text`, `all_videos` (Instagram carousels), `include_speakers` (a `speaker` label on each segment), `webhook_url`. See [Background jobs](#background-jobs) |
 | `transcribeVideo(payload, options?)` | Same as `transcribe()`, with the original payload shape (`include_usage` in the payload) |
 
 **Common options:** `video_url`, `language`, `metadata_only`, `fallback_to_metadata`, `transcript_text`, `include_usage`
@@ -1415,7 +1432,7 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 |-------|-------------|
 | `VideoInfo` | Video metadata: title, channel, duration, views, likes, published date, keywords, carousel info |
 | `FileInfo` | Uploaded file: name, size, type, duration, status, `namespace_ids`, `namespaces`, and where its scene analysis stands: `scenes_status`, `frames_analyzed`, `scenes_error` |
-| `TranscriptSegment` | Timed segment: `text`, `start`, `end` (seconds) |
+| `TranscriptSegment` | Timed segment: `text`, `start`, `end` (seconds), and `speaker` on transcriptions asked with `include_speakers` |
 | `Namespace` | Full namespace: id, name, created/updated timestamps |
 | `NamespaceRef` | Lightweight `{ id, name }` reference embedded in file and search responses |
 | `YouTubeListedVideo` | A video as YouTube lists it, from `searchYouTube` (without AI), `listYouTubeSearch`, `listYouTubeLive` and `listYouTubeChannelVideos`: `id`, `url`, `title`, `thumbnail`, `description` (search only), `duration`, `views`, `live_viewers`, `published_text`, `published_at` (ISO date-time worked out from `published_text`), `channel`, `channel_id`, `channel_url`, `is_short`, `is_live`, `is_upcoming`. Fields YouTube does not show are absent |
@@ -1451,6 +1468,14 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `LiveTranscriptSegment` | A final sentence of a LIVE transcription: `seq`, `start`, `end`, `text`, `language`, `speaker`, `timestamp` as a `Date`. The sentences of a YouTube session |
 | `TikTokLiveTranscriptSegment` | A `LiveTranscriptSegment` of a TikTok session |
 | `TweetStatement` | Structured X/Twitter claim analysis, topics, entities, tone, intent, and source text; with `include_scenes`, `frames_analyzed` and `scenes_error` |
+
+## What's new in 5.1.0
+
+*2026-12-25*
+
+- **[Speaker labels](#2-instagram-reel--tiktok--x--vimeo) on transcriptions:** `transcribe({ video_url, include_speakers: true })` adds a `speaker` label (`'A'`, `'B'`, ...) to each segment of the transcript, to tell the voices of the video apart. It does not identify a person, and labels belong to one transcription: the same person can get another letter in another video. Designed for up to 8 speakers. Also on `transcribe.submit()` and `transcribeVideo()`. The price of a transcription does not change.
+- **`speakers_error`** (`error`, `message`) on the result, and on each video of a carousel, when the speakers could not be told apart: the transcript then comes without labels. New type: `SpeakersError`.
+- `openapi.json` copied from the API.
 
 ## What's new in 5.0.0
 

@@ -2,6 +2,16 @@ export interface TranscriptSegmentJSON {
   text: string;
   start: number;
   end: number;
+  speaker?: string;
+}
+
+/**
+ * Why a transcript asked with `include_speakers` has no `speaker` labels
+ * (`speakers_not_available`: the speakers of the video could not be told apart).
+ */
+export interface SpeakersError {
+  error?: string;
+  message?: string;
 }
 
 /** Transcript from API: segment array (default) or plain string when transcript_text=true */
@@ -30,11 +40,17 @@ export class TranscriptSegment {
   start: number;
   /** The end time of the segment in seconds. */
   end: number;
+  /**
+   * Only on transcriptions asked with `include_speakers`: a label (`'A'`, `'B'`, ...) that tells
+   * the voices of the video apart. It does not identify a person. Absent otherwise.
+   */
+  speaker?: string;
 
   constructor(data: TranscriptSegmentJSON) {
     this.text = data.text;
     this.start = data.start;
     this.end = data.end;
+    if (data.speaker != null) this.speaker = data.speaker;
   }
 
   /**
