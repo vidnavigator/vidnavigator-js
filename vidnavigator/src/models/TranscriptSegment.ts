@@ -41,8 +41,9 @@ export class TranscriptSegment {
   /** The end time of the segment in seconds. */
   end: number;
   /**
-   * Only on transcriptions asked with `include_speakers`: a label (`'A'`, `'B'`, ...) that tells
-   * the voices of the video apart. It does not identify a person. Absent otherwise.
+   * Only on transcripts asked with `include_speakers` (transcriptions, watched videos): a label
+   * (`'A'`, `'B'`, ...) that tells the voices of the video apart. It does not identify a person.
+   * Absent otherwise.
    */
   speaker?: string;
 

@@ -630,7 +630,7 @@
     "/watch": {
       "post": {
         "summary": "Watch a video",
-        "description": "Read what a video **shows**, along with what it says. The response holds the video's transcript and a list of `scenes`: for each one, when it starts and ends, a description of the picture, and the text readable on screen.\n\nWorks with every platform `POST /transcript` and `POST /transcribe` support. The transcript comes from the platform's captions when it has them, and from speech-to-text otherwise. On YouTube the video is watched with its sound, so a person or a brand that is introduced on screen or by voice is named in the scenes.\n\n**Options:**\n- `include_transcript=false`: the scenes only\n- `transcript_text=true`: the transcript as a single text string instead of segments\n\nA video without speech is not an error: `transcript` is empty, `transcript_error` says why, and the scenes are returned.\n\nSet `include_usage=true` to receive the `usage` block.\n\n**Long videos:** this endpoint is synchronous. For media longer than ~10 minutes use `POST /watch/async` instead, which returns a `task_id` and can call your webhook when it finishes. See https://docs.vidnavigator.com/guides/async-jobs\n\nVideos longer than 2 hours are not accepted (`video_too_long`), except on YouTube.",
+        "description": "Read what a video **shows**, along with what it says. The response holds the video's transcript and a list of `scenes`: for each one, when it starts and ends, a description of the picture, and the text readable on screen.\n\nWorks with every platform `POST /transcript` and `POST /transcribe` support. The transcript comes from the platform's captions when it has them, and from speech-to-text otherwise. On YouTube the video is watched with its sound, so a person or a brand that is introduced on screen or by voice is named in the scenes.\n\n**Options:**\n- `include_transcript=false`: the scenes only\n- `transcript_text=true`: the transcript as a single text string instead of segments\n- `include_speakers=true`: Adds a `speaker` label (`A`, `B`...) to each segment of the transcript, to tell the voices of the video apart. The transcript then always comes from speech-to-text\n\nA video without speech is not an error: `transcript` is empty, `transcript_error` says why, and the scenes are returned.\n\nSet `include_usage=true` to receive the `usage` block.\n\n**Long videos:** this endpoint is synchronous. For media longer than ~10 minutes use `POST /watch/async` instead, which returns a `task_id` and can call your webhook when it finishes. See https://docs.vidnavigator.com/guides/async-jobs\n\nVideos longer than 2 hours are not accepted (`video_too_long`), except on YouTube.",
         "operationId": "watchVideo",
         "tags": [
           "Watch"
@@ -660,6 +660,11 @@
                     "type": "boolean",
                     "default": false,
                     "description": "When true, returns the transcript as a single plain-text string instead of an array of segments."
+                  },
+                  "include_speakers": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Add a `speaker` label (`A`, `B`...) to each segment of the transcript, to tell the voices of the video apart. It does not identify a person. Labels belong to one transcription: the same person can get another letter in another video. Designed for up to 8 speakers. The transcript then always comes from speech-to-text, even when the video has captions. With `transcript_text=true`, the text has one line per speaker turn, each starting with its label (`A: ...`). Ignored with `include_transcript=false`."
                   },
                   "include_usage": {
                     "type": "boolean",
@@ -718,7 +723,8 @@
                         "invalid_url",
                         "no_videos_found",
                         "video_too_long",
-                        "unsupported_url"
+                        "unsupported_url",
+                        "invalid_include_speakers"
                       ]
                     },
                     "message": {
@@ -870,6 +876,11 @@
                     "type": "boolean",
                     "default": false,
                     "description": "When true, returns the transcript as a single plain-text string instead of an array of segments."
+                  },
+                  "include_speakers": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Add a `speaker` label (`A`, `B`...) to each segment of the transcript, to tell the voices of the video apart. It does not identify a person. Labels belong to one transcription: the same person can get another letter in another video. Designed for up to 8 speakers. The transcript then always comes from speech-to-text, even when the video has captions. With `transcript_text=true`, the text has one line per speaker turn, each starting with its label (`A: ...`). Ignored with `include_transcript=false`."
                   },
                   "webhook_url": {
                     "type": "string",
@@ -10966,7 +10977,7 @@
           },
           "speaker": {
             "type": "string",
-            "description": "Present only on transcriptions asked with `include_speakers` (`POST /transcribe`, `POST /transcribe/async`): a label (`A`, `B`...) that tells the voices of the video apart. It does not identify a person, and labels belong to one transcription: the same person can get another letter in another video.",
+            "description": "Present only on transcripts asked with `include_speakers` (`POST /transcribe`, `POST /transcribe/async`, `POST /watch`, `POST /watch/async`): a label (`A`, `B`...) that tells the voices of the video apart. It does not identify a person, and labels belong to one transcription: the same person can get another letter in another video.",
             "example": "A"
           }
         }
@@ -12833,6 +12844,20 @@
               },
               "message": {
                 "type": "string"
+              }
+            }
+          },
+          "speakers_error": {
+            "type": "object",
+            "description": "Present only with `include_speakers=true`, when the speakers of the video could not be told apart: `transcript` is then returned without `speaker` labels.",
+            "properties": {
+              "error": {
+                "type": "string",
+                "example": "speakers_not_available"
+              },
+              "message": {
+                "type": "string",
+                "example": "The speakers of this video could not be told apart. The transcript is returned without speaker labels."
               }
             }
           },

@@ -1,6 +1,6 @@
 import { UsageBlock } from './Usage';
 import { VideoInfo, VideoInfoJSON } from './VideoInfo';
-import { transcriptFromJSON, TranscriptOutput, TranscriptOutputJSON } from './TranscriptSegment';
+import { SpeakersError, transcriptFromJSON, TranscriptOutput, TranscriptOutputJSON } from './TranscriptSegment';
 
 export interface VideoSceneJSON {
   start: number;
@@ -48,6 +48,7 @@ export interface WatchResultJSON {
   video_info: VideoInfoJSON;
   transcript?: TranscriptOutputJSON;
   transcript_error?: WatchTranscriptError;
+  speakers_error?: SpeakersError;
   scenes?: VideoSceneJSON[];
   frames_analyzed?: number;
 }
@@ -64,6 +65,11 @@ export class WatchResult {
   transcript?: TranscriptOutput;
   /** Present only when the transcript could not be had, for instance on a video without speech. */
   transcript_error?: WatchTranscriptError;
+  /**
+   * Present only with `include_speakers`, when the speakers of the video could not be told apart:
+   * `transcript` then comes without `speaker` labels.
+   */
+  speakers_error?: SpeakersError;
   /** What is shown, in chronological order. */
   scenes: VideoScene[];
   /** Number of frames of the video that were analyzed to produce the scenes. */
@@ -75,6 +81,7 @@ export class WatchResult {
     this.video_info = VideoInfo.fromJSON(data.video_info ?? {});
     this.transcript = transcriptFromJSON(data.transcript);
     this.transcript_error = data.transcript_error;
+    if (data.speakers_error) this.speakers_error = data.speakers_error;
     this.scenes = (data.scenes ?? []).map((scene) => VideoScene.fromJSON(scene));
     this.frames_analyzed = data.frames_analyzed;
   }

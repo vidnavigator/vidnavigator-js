@@ -1922,6 +1922,55 @@ async function runWatchTests() {
   const plain = await client.watchVideo({ video_url: url }, FAST);
   assert(plain.scenes.length === 2 && plain.usage === undefined, 'watchVideo without include_usage has no usage');
 
+  // ── include_speakers: sent only when given, the labels and speakers_error exposed ──
+  {
+    const segments = [{ text: 'Who is with us?', start: 0, end: 1.5 }, { text: 'Hi.', start: 1.6, end: 2 }];
+    const labelled = [{ ...segments[0], speaker: 'A' }, { ...segments[1], speaker: 'B' }];
+    const speakers_error = {
+      error: 'speakers_not_available',
+      message: 'The speakers of this video could not be told apart. The transcript is returned without speaker labels.',
+    };
+    const plan = (result) => api.plan([{ task_status: 'completed', result: { ...watched, ...result } }]);
+    const ways = {
+      'watch()': (input) => client.watch(input, FAST),
+      'watch.submit()': async (input) => (await client.watch.submit(input)).result(FAST),
+      'watchVideo()': (input) => client.watchVideo(input, FAST),
+    };
+
+    for (const [name, run] of Object.entries(ways)) {
+      for (const include_speakers of [true, false]) {
+        plan({ transcript: labelled });
+        await run({ video_url: url, include_speakers });
+        assert(same(submits().pop().data, { video_url: url, include_speakers }), `${name} sends include_speakers: ${include_speakers}`);
+      }
+      for (const input of [{ video_url: url }, { video_url: url, include_speakers: undefined }]) {
+        plan({ transcript: segments });
+        await run(input);
+        assert(same(submits().pop().data, { video_url: url }), `${name} does not send include_speakers when it is ${'include_speakers' in input ? 'undefined' : 'left out'}`);
+      }
+
+      plan({ transcript: labelled });
+      const told = await run({ video_url: url, include_speakers: true });
+      assert(told.transcript.map((s) => `${s.speaker}: ${s.text}`).join('|') === 'A: Who is with us?|B: Hi.', `${name}: each segment has its speaker`);
+      assert(!('speakers_error' in told), `${name}: no speakers_error when the speakers were told apart`);
+      assert(same(told.scenes, scenes), `${name}: with include_speakers, the scenes are what they were`);
+
+      plan({ transcript: segments, speakers_error });
+      const untold = await run({ video_url: url, include_speakers: true });
+      assert(untold.speakers_error.error === 'speakers_not_available' && untold.speakers_error.message === speakers_error.message, `${name}: speakers_error`);
+      assert(untold.transcript.length === 2 && untold.transcript.every((s) => !('speaker' in s)), `${name}: with speakers_error, the transcript has no labels`);
+      assert(untold.scenes.length === 2, `${name}: with speakers_error, the scenes are returned`);
+
+      plan({ transcript: segments });
+      const without = await run({ video_url: url });
+      assert(!('speakers_error' in without) && same(without.transcript, segments), `${name}: without the option, the result is what it was`);
+    }
+
+    plan({ transcript: 'A: Who is with us?\nB: Hi.' });
+    const text = await client.watch({ video_url: url, transcript_text: true, include_speakers: true }, FAST);
+    assert(text.transcript === 'A: Who is with us?\nB: Hi.', 'watch: with transcript_text, one line per speaker turn');
+  }
+
   // ── failures carry the API's error code, class and the task_id ──
   const failures = [
     [{ error: 'frames_not_available', message: 'No picture to read', http_status: 404 }, sdk.NotFoundError],
