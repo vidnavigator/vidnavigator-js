@@ -215,6 +215,23 @@ if (watched.transcript_error) {
 console.log(watched.scenes.length, 'scenes');
 ```
 
+To know which voice says what, pass `include_speakers: true`: each segment of the transcript then has a `speaker` label. The scenes are not changed.
+
+```ts
+const interview = await vn.watch({
+  video_url: 'https://www.tiktok.com/@example_user/video/7300000000000000000',
+  include_speakers: true,
+});
+
+if (Array.isArray(interview.transcript)) {
+  for (const seg of interview.transcript) console.log(`${seg.speaker}: ${seg.text}`);
+}
+// A: Welcome back. Who is with us today?
+// B: Hi, thanks for having me.
+```
+
+The transcript then always comes from speech-to-text, even when the video has captions. When the speakers could not be told apart, the transcript comes without labels and `speakers_error` is set (`speakers_not_available`).
+
 Pass an object instead of a URL for more options:
 
 | Option | Type | Description |
@@ -222,6 +239,7 @@ Pass an object instead of a URL for more options:
 | `video_url` | `string` | URL of the video (`?img_index=N` selects one video of an Instagram carousel or a Snapchat highlight) |
 | `include_transcript` | `boolean` | Default `true`. `false` returns the scenes only (the result has no `transcript`). |
 | `transcript_text` | `boolean` | Return the transcript as a single string instead of segments |
+| `include_speakers` | `boolean` | Add a `speaker` label (`'A'`, `'B'`, ...) to each segment of the transcript. It tells voices apart, it does not identify people. The transcript then always comes from speech-to-text. With `transcript_text`, the text has one line per speaker turn, each starting with its label (`A: ...`). Ignored with `include_transcript: false`. |
 | `webhook_url` | `string` | Optional; see [Webhooks](#4-webhooks) |
 
 The waiting options (`timeoutMs`, `include_usage`, ...) go in the second argument, as for every background job. With `include_usage: true` the result has a `usage` block; the hours of video watched are its `watch_hour` charge. Prices: see the [documentation](https://docs.vidnavigator.com/api-reference/usage-costs).
@@ -1233,7 +1251,7 @@ All methods return a `Promise`. Responses are automatically parsed into typed mo
 
 | Method | Description |
 |--------|-------------|
-| `watch(urlOrInput, options?)` | What a video shows, scene by scene, next to its transcript. Input: `video_url`, `include_transcript`, `transcript_text`, `webhook_url`. Returns a `WatchResult`. See [Background jobs](#background-jobs) |
+| `watch(urlOrInput, options?)` | What a video shows, scene by scene, next to its transcript. Input: `video_url`, `include_transcript`, `transcript_text`, `include_speakers` (a `speaker` label on each segment), `webhook_url`. Returns a `WatchResult`. See [Background jobs](#background-jobs) |
 | `watchVideo(payload, options?)` | Same as `watch()`, with `include_usage` in the payload |
 
 ### Background jobs
@@ -1432,7 +1450,7 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 |-------|-------------|
 | `VideoInfo` | Video metadata: title, channel, duration, views, likes, published date, keywords, carousel info |
 | `FileInfo` | Uploaded file: name, size, type, duration, status, `namespace_ids`, `namespaces`, and where its scene analysis stands: `scenes_status`, `frames_analyzed`, `scenes_error` |
-| `TranscriptSegment` | Timed segment: `text`, `start`, `end` (seconds), and `speaker` on transcriptions asked with `include_speakers` |
+| `TranscriptSegment` | Timed segment: `text`, `start`, `end` (seconds), and `speaker` on transcripts asked with `include_speakers` |
 | `Namespace` | Full namespace: id, name, created/updated timestamps |
 | `NamespaceRef` | Lightweight `{ id, name }` reference embedded in file and search responses |
 | `YouTubeListedVideo` | A video as YouTube lists it, from `searchYouTube` (without AI), `listYouTubeSearch`, `listYouTubeLive` and `listYouTubeChannelVideos`: `id`, `url`, `title`, `thumbnail`, `description` (search only), `duration`, `views`, `live_viewers`, `published_text`, `published_at` (ISO date-time worked out from `published_text`), `channel`, `channel_id`, `channel_url`, `is_short`, `is_live`, `is_upcoming`. Fields YouTube does not show are absent |
@@ -1450,7 +1468,7 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `CarouselVideoResult` | Per-video result in a carousel: index, status, video info, transcript |
 | `Job` | Handle returned by `.submit()` / `.resume()`: `task_id`, `status()`, `refresh()`, `result()`, `wait()` |
 | `AsyncJob<T>` | Task snapshot of a transcription, watch, extraction, or tweet job (from `job.refresh()` / `job.wait()`): `task_status`, `result`, `error`, `webhook`, `request`, timestamps |
-| `WatchResult` | A watched video, from `watch()`: `video_info`, `transcript` (left out with `include_transcript: false`), `transcript_error`, `scenes`, `frames_analyzed`, `usage` |
+| `WatchResult` | A watched video, from `watch()`: `video_info`, `transcript` (left out with `include_transcript: false`), `transcript_error`, `speakers_error`, `scenes`, `frames_analyzed`, `usage` |
 | `VideoScene` | What a video or an uploaded file shows between `start` and `end` (seconds): `description`, `on_screen_text`. Returned by `watch()` and by `getFile()` |
 | `TikTokProfileScrapeSubmission` | Async scrape submission: `task_id`, status, profile URL, expiry, `webhook_url` |
 | `TikTokProfileTask` | TikTok profile scrape task with status, profile metadata, videos, pagination, `download_url`, `error`, `webhook` |
@@ -1468,6 +1486,14 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `LiveTranscriptSegment` | A final sentence of a LIVE transcription: `seq`, `start`, `end`, `text`, `language`, `speaker`, `timestamp` as a `Date`. The sentences of a YouTube session |
 | `TikTokLiveTranscriptSegment` | A `LiveTranscriptSegment` of a TikTok session |
 | `TweetStatement` | Structured X/Twitter claim analysis, topics, entities, tone, intent, and source text; with `include_scenes`, `frames_analyzed` and `scenes_error` |
+
+## What's new in 5.2.0
+
+*2026-12-26*
+
+- **[Speaker labels](#2b-watch-a-video-scenes-next-to-the-transcript) on watched videos:** `watch({ video_url, include_speakers: true })` adds a `speaker` label (`'A'`, `'B'`, ...) to each segment of the transcript, to tell the voices of the video apart. It does not identify a person, and labels belong to one transcription: the same person can get another letter in another video. Designed for up to 8 speakers. The transcript then always comes from speech-to-text, even when the video has captions. The scenes are not changed. Also on `watch.submit()` and `watchVideo()`.
+- **`speakers_error`** (`error`, `message`) on the `WatchResult`, when the speakers could not be told apart: the transcript then comes without labels.
+- `openapi.json` copied from the API.
 
 ## What's new in 5.1.0
 

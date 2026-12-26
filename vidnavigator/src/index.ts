@@ -130,7 +130,7 @@ export type { FetchLike, FetchLikeResponse, FetchLikeReader } from './sse';
 export type { TaskStatus, PollableTask, PollOptions, JobOperation, SubmitOptions, RunOptions, JobInfo } from './jobs';
 
 /** SDK version (keep in sync with package.json) */
-export const SDK_VERSION = '5.1.0';
+export const SDK_VERSION = '5.2.0';
 
 /**
  * A LIVE room, and the start of a LIVE transcription (TikTok or YouTube), usually answer in 1-5 s,
@@ -216,6 +216,14 @@ export type WatchInput = {
   include_transcript?: boolean;
   /** Return the transcript as a single string instead of segments. */
   transcript_text?: boolean;
+  /**
+   * Add a `speaker` label (`'A'`, `'B'`, ...) to each segment of the transcript. The labels tell the
+   * voices of the video apart; they do not identify people. The transcript then always comes from
+   * speech-to-text, even when the video has captions. With `transcript_text`, the text has one line
+   * per speaker turn, each starting with its label (`A: ...`). Ignored with
+   * `include_transcript: false`. Default `false`.
+   */
+  include_speakers?: boolean;
 } & WebhookOption;
 
 /** Payload of {@link VidNavigatorClient.watchVideo}: a {@link WatchInput} with `include_usage`. */
