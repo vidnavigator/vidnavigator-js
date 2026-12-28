@@ -630,7 +630,7 @@
     "/watch": {
       "post": {
         "summary": "Watch a video",
-        "description": "Read what a video **shows**, along with what it says. The response holds the video's transcript and a list of `scenes`: for each one, when it starts and ends, a description of the picture, and the text readable on screen.\n\nWorks with every platform `POST /transcript` and `POST /transcribe` support. The transcript comes from the platform's captions when it has them, and from speech-to-text otherwise. On YouTube the video is watched with its sound, so a person or a brand that is introduced on screen or by voice is named in the scenes.\n\n**Options:**\n- `include_transcript=false`: the scenes only\n- `transcript_text=true`: the transcript as a single text string instead of segments\n- `include_speakers=true`: Adds a `speaker` label (`A`, `B`...) to each segment of the transcript, to tell the voices of the video apart. The transcript then always comes from speech-to-text\n\nA video without speech is not an error: `transcript` is empty, `transcript_error` says why, and the scenes are returned.\n\nSet `include_usage=true` to receive the `usage` block.\n\n**Long videos:** this endpoint is synchronous. For media longer than ~10 minutes use `POST /watch/async` instead, which returns a `task_id` and can call your webhook when it finishes. See https://docs.vidnavigator.com/guides/async-jobs\n\nVideos longer than 2 hours are not accepted (`video_too_long`), except on YouTube.",
+        "description": "Read what a video **shows**, along with what it says. The response holds the video's transcript and a list of `scenes`: for each one, when it starts and ends, a description of the picture, and the text readable on screen.\n\nWorks with every platform `POST /transcript` and `POST /transcribe` support. The transcript comes from the platform's captions when it has them, and from speech-to-text otherwise. On YouTube the video is watched with its sound, so a person or a brand that is introduced on screen or by voice is named in the scenes.\n\n**Options:**\n- `include_transcript=false`: the scenes only\n- `transcript_text=true`: the transcript as a single text string instead of segments\n- `include_speakers=true`: Adds a `speaker` label (`A`, `B`...) to each segment of the transcript, to tell the voices of the video apart. The transcript then always comes from speech-to-text\n\nA video without speech is not an error: `transcript` is empty, `transcript_error` says why, and the scenes are returned.\n\nSet `include_usage=true` to receive the `usage` block.\n\n**LIVEs:** to read what a LIVE shows while it is on air, use `POST /tiktok/live/watch` or `POST /youtube/live/watch`.\n\n**Long videos:** this endpoint is synchronous. For media longer than ~10 minutes use `POST /watch/async` instead, which returns a `task_id` and can call your webhook when it finishes. See https://docs.vidnavigator.com/guides/async-jobs\n\nVideos longer than 2 hours are not accepted (`video_too_long`), except on YouTube.",
         "operationId": "watchVideo",
         "tags": [
           "Watch"
@@ -4906,7 +4906,7 @@
     "/youtube/live/info": {
       "post": {
         "summary": "Get one YouTube live (sync)",
-        "description": "Get one YouTube live, synchronously: by `video_id`, by URL, or by `channel`. Send exactly one of the three.\n\nThe live comes as its watch page shows it: whether it is live now, scheduled or has ended, the people watching now, its likes, YouTube's own date line, its description, and its channel with its subscriber count. A `channel` (or a channel URL) returns the live it broadcasts now or, when it is not live, the live it has scheduled. A video that was never a live (a premiere included), and a channel with no live, answer `404 live_not_found`.\n\nWith `include_comments: true`, the response also has the latest chat messages (up to 100, newest first), Super Chats and Super Stickers with their amount, and the pinned message. YouTube only keeps the latest messages of a live's chat available here (about 70): earlier ones cannot be retrieved. A live that has ended, or whose chat is off, returns no comments.\n\nTo find the lives on air for a keyword, use `POST /youtube/live/search`; to transcribe what is said in one as it is said, `POST /youtube/live/transcribe`.\n\nUsually answers in 1-2 s; allow a client timeout of 60 s.",
+        "description": "Get one YouTube live, synchronously: by `video_id`, by URL, or by `channel`. Send exactly one of the three.\n\nThe live comes as its watch page shows it: whether it is live now, scheduled or has ended, the people watching now, its likes, YouTube's own date line, its description, and its channel with its subscriber count. A `channel` (or a channel URL) returns the live it broadcasts now or, when it is not live, the live it has scheduled. A video that was never a live (a premiere included), and a channel with no live, answer `404 live_not_found`.\n\nWith `include_comments: true`, the response also has the latest chat messages (up to 100, newest first), Super Chats and Super Stickers with their amount, and the pinned message. YouTube only keeps the latest messages of a live's chat available here (about 70): earlier ones cannot be retrieved. A live that has ended, or whose chat is off, returns no comments.\n\nTo find the lives on air for a keyword, use `POST /youtube/live/search`; to transcribe what is said in one as it is said, `POST /youtube/live/transcribe`; to read what it shows as it goes on, `POST /youtube/live/watch`.\n\nUsually answers in 1-2 s; allow a client timeout of 60 s.",
         "operationId": "getYouTubeLiveInfo",
         "tags": [
           "Search"
@@ -10250,6 +10250,1780 @@
           }
         }
       }
+    },
+    "/tiktok/live/watch": {
+      "post": {
+        "summary": "Watch a TikTok LIVE room in real time",
+        "description": "Start watching a TikTok LIVE room: what its picture shows and the text readable on its screen, written scene by scene as the LIVE goes on. Identify the room by `room_id`, by streamer (`username`) or by LIVE URL: send exactly one of the three. The room must be on air.\n\nThe call starts a **session** and answers at once with its `id`. From then on the room is watched continuously, until the LIVE ends, you stop the session (`DELETE`), or `max_duration_minutes` is reached. A session must be followed: closing your connection does not stop it, but a session nobody follows for a while (no event stream open on it, no read of it, no webhook delivering) stops by itself with `end_reason: \"no_reader\"`.\n\n**Reading the scenes.** Three ways, which can be combined:\n\n| How | Call | Best for |\n|---|---|---|\n| Event stream | `GET /tiktok/live/watch/events` | Receiving each scene as it is written, over one HTTP connection for all your TikTok sessions |\n| Polling | `GET /tiktok/live/watch/{session_id}?after_seq=N` | Simple integrations, and catching up after an interruption |\n| Webhook | `webhook_url` in this request | Servers that prefer to be called |\n\n**A scene** says what the picture shows between its `start` and its `end` (`description`) and gives the text readable on screen (`on_screen_text`). It is delivered once, typically five to fifteen seconds after it was on air, and never changes. Scenes are numbered (`seq`) and follow each other: a person, a place or an object already seen is referred to as such (\"the same man\").\n\n**What is said is not in the scenes.** For the words of the LIVE, transcribe it with `POST /tiktok/live/transcribe`: a LIVE can be watched and transcribed at the same time, in two sessions.\n\n**One session per room.** Starting a session on a room your organization already watches returns the running session (`200`) instead of a second one.\n\nA session and its scenes stay readable for 24 hours after it ends.\n\nAn organization can watch a limited number of LIVEs at the same time (TikTok and YouTube together, counted apart from the LIVEs it transcribes), depending on its plan; past it the call answers `429 too_many_active_sessions`. When the service cannot take one more room at that moment, the call answers `503 system_overload` with `retry_after_seconds`: nothing was started, retry later. See https://docs.vidnavigator.com/api-reference/rate-limiting\n\nUsually answers in 1-5 s, sometimes up to ~30 s; allow a client timeout of 120 s.",
+        "operationId": "startTikTokLiveWatch",
+        "tags": [
+          "Watch"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "Exactly one of `room_id`, `username` or `url`.",
+                "properties": {
+                  "room_id": {
+                    "type": "string",
+                    "pattern": "^[0-9]{1,25}$",
+                    "description": "A LIVE room ID, as a string (it has more digits than a JavaScript number holds), e.g. the `id` of a `POST /tiktok/live/search` result.",
+                    "example": "7705498471838665494"
+                  },
+                  "username": {
+                    "type": "string",
+                    "description": "The streamer's TikTok username, with or without `@`: their current LIVE.",
+                    "example": "tiktok"
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "A LIVE URL (`https://www.tiktok.com/@username/live`), a profile URL (`https://www.tiktok.com/@username`), or a room's `share_url` (`https://m.tiktok.com/share/live/<room_id>`). Short `vm.tiktok.com` links are not accepted.",
+                    "example": "https://www.tiktok.com/@tiktok/live"
+                  },
+                  "max_duration_minutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1440,
+                    "default": 60,
+                    "description": "The session stops by itself once this many minutes of the LIVE were watched (`end_reason: \"max_duration_reached\"`). A LIVE can last many hours: set what you need."
+                  },
+                  "webhook_url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Where to POST the scenes as they come, and the end of the session (`LiveWatchWebhookEvent`). Must be a publicly reachable https URL. The account-level default webhook is not used for LIVE watching. See https://docs.vidnavigator.com/webhooks",
+                    "example": "https://example.com/hooks/vidnavigator"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The session is started. Its `status` is `starting`, then `watching` once the first picture has come, a few seconds later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "session": {
+                          "$ref": "#/components/schemas/LiveWatchSession"
+                        },
+                        "events_url": {
+                          "type": "string",
+                          "description": "The event stream of this session: `GET /tiktok/live/watch/events?session_id=<id>`.",
+                          "example": "/v1/tiktok/live/watch/events?session_id=3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55"
+                        },
+                        "check_status_url": {
+                          "type": "string",
+                          "description": "The session and its scenes: `GET /tiktok/live/watch/{session_id}`.",
+                          "example": "/v1/tiktok/live/watch/3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Your organization already watches this room: the running session is returned, no second one is started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "session": {
+                          "$ref": "#/components/schemas/LiveWatchSession"
+                        },
+                        "events_url": {
+                          "type": "string",
+                          "description": "The event stream of this session: `GET /tiktok/live/watch/events?session_id=<id>`.",
+                          "example": "/v1/tiktok/live/watch/events?session_id=3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55"
+                        },
+                        "check_status_url": {
+                          "type": "string",
+                          "description": "The session and its scenes: `GET /tiktok/live/watch/{session_id}`.",
+                          "example": "/v1/tiktok/live/watch/3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid. `error` names what is wrong and `message` says how to fix it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "request_body_required",
+                        "invalid_parameter",
+                        "invalid_room_id",
+                        "invalid_username",
+                        "invalid_url",
+                        "invalid_max_duration_minutes"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "404": {
+            "description": "No such LIVE room: the room ID does not exist, or the account does not exist or has never gone LIVE (`live_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "live_not_found"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "live_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The LIVE is not on air: it has ended, or the streamer is offline (`live_ended`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "live_ended"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "live_ended"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Your organization watches as many LIVEs at once as its plan allows (`too_many_active_sessions`): stop a session or wait for one to end. Or too many requests (`rate_limit_exceeded`): wait `Retry-After` seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "too_many_active_sessions",
+                        "rate_limit_exceeded"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "too_many_active_sessions",
+                        "rate_limit_exceeded"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "TikTok did not serve the room or its picture. Retry later (`live_room_unavailable`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "live_room_unavailable"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "live_room_unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Watching LIVEs is not enabled for the organization of this API key (`access_denied`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/SystemOverload"
+          }
+        }
+      },
+      "get": {
+        "summary": "List TikTok LIVE watch sessions",
+        "description": "The TikTok LIVE watch sessions of your organization, newest first: the ones in progress, or with `status=all` the ended ones too (kept 24 hours). Up to 100 sessions.",
+        "operationId": "listTikTokLiveWatches",
+        "tags": [
+          "Watch"
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "`active` for the sessions in progress (`starting` or `watching`), `all` to add the ended and failed ones.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "all"
+              ],
+              "default": "active"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sessions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "sessions": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/LiveWatchSession"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Watching LIVEs is not enabled for the organization of this API key (`access_denied`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/tiktok/live/watch/events": {
+      "get": {
+        "summary": "Stream TikTok LIVE watch events",
+        "description": "The events of your organization's LIVE watch sessions, as they happen, over one HTTP connection that stays open ([Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html), `text/event-stream`). One connection carries every session of the organization on this path's platform: `GET /tiktok/live/watch/events` the TikTok sessions, `GET /youtube/live/watch/events` the YouTube ones. Every event says its session's `platform`. `session_id` keeps the events of one session. The events of LIVE transcription have streams of their own.\n\n| `event` | `data` | When |\n|---|---|---|\n| `started` | `session_id`, `platform`, `status`, `started_at` | The session starts watching |\n| `scene` | `session_id`, `platform` and a scene (`LiveScene`) | A scene is written: it will not change |\n| `ended` | `session_id`, `platform`, `status`, `end_reason`, `error`, `duration_seconds`, `billed_seconds`, `scenes_count`, `ended_at` | The session is over |\n\n```\nid: 4821\nevent: scene\ndata: {\"session_id\":\"3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55\",\"seq\":12,\"start\":64.5,\"end\":70.0,\"description\":\"The same woman pours the sauce into the pan and stirs.\",\"on_screen_text\":\"STEP 3: THE SAUCE\",\"timestamp\":\"2026-12-28T11:20:03.290Z\",\"platform\":\"tiktok\"}\n```\n\n**Resuming.** Every event has an `id`, a number that grows with each event of your organization. The numbers are shared by both platforms, so a stream can skip some. When the connection is cut, reconnect with the last id you received in the `Last-Event-ID` header (an `EventSource` does it by itself) or in `after`: the stream resumes with the event that followed, so no scene is lost. Without either, the stream starts with the events to come; when `session_id` names a session that is already over, it starts with that session's `ended` event. The stream opens with the id it starts after and a `retry` delay, so a connection cut before any event still resumes where it should. The events of a session are kept until 24 hours after it ends.\n\nA comment line (`: keep-alive`) is sent every 15 seconds when there is nothing else to send. Connections are closed from time to time (deployments): reconnect with the last id.",
+        "operationId": "streamTikTokLiveWatchEvents",
+        "tags": [
+          "Watch"
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": false,
+            "description": "Keep the events of this session only.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "Resume after this event id (same as the `Last-Event-ID` header). `0` replays every event still kept.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": false,
+            "description": "The id of the last event received on a previous connection.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stream of events. It stays open until you close it.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "Server-Sent Events: `id`, `event` and `data` lines, `data` being one JSON object."
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "description": "No session with this id in your organization (`session_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "session_not_found"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "session_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Watching LIVEs is not enabled for the organization of this API key (`access_denied`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/tiktok/live/watch/{session_id}": {
+      "get": {
+        "summary": "Get a TikTok LIVE watch session and its scenes",
+        "description": "The state of a session and its scenes, in order. Read the scenes in pages: pass the `pagination.next_after_seq` of an answer as `after_seq` of the next call to receive only what came since. While the session is `watching`, call again to follow the LIVE; this is also how to catch up after an interruption of the event stream.\n\nA session and its scenes stay readable for 24 hours after it ends.",
+        "operationId": "getTikTokLiveWatch",
+        "tags": [
+          "Watch"
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "description": "The `id` of the session, as returned when it was started.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after_seq",
+            "in": "query",
+            "required": false,
+            "description": "Return the scenes whose `seq` is greater than this.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The session and a page of its scenes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "session": {
+                          "$ref": "#/components/schemas/LiveWatchSession"
+                        },
+                        "scenes": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/LiveScene"
+                          }
+                        },
+                        "pagination": {
+                          "type": "object",
+                          "properties": {
+                            "after_seq": {
+                              "type": "integer"
+                            },
+                            "next_after_seq": {
+                              "type": "integer",
+                              "description": "The `seq` of the last scene returned: the `after_seq` of the next call."
+                            },
+                            "has_more": {
+                              "type": "boolean",
+                              "description": "True when scenes after `next_after_seq` already exist."
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "description": "No TikTok LIVE watch session with this id in your organization (`session_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "session_not_found"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "session_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Watching LIVEs is not enabled for the organization of this API key (`access_denied`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Stop a TikTok LIVE watch session",
+        "description": "Stop watching a room. The session usually ends within a few seconds (`status: \"ended\"`, `end_reason: \"stopped\"`), sometimes half a minute: the scenes under way are written first. Until then the answer shows `stop_requested: true`. The scenes stay readable for 24 hours. Stopping a session that is already over changes nothing and answers its final state.",
+        "operationId": "stopTikTokLiveWatch",
+        "tags": [
+          "Watch"
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "description": "The `id` of the session, as returned when it was started.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The session, stopped or being stopped.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "session": {
+                          "$ref": "#/components/schemas/LiveWatchSession"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No TikTok LIVE watch session with this id in your organization (`session_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "session_not_found"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "session_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Watching LIVEs is not enabled for the organization of this API key (`access_denied`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/youtube/live/watch": {
+      "post": {
+        "summary": "Watch a YouTube live in real time",
+        "description": "Start watching a YouTube live: what its picture shows and the text readable on its screen, written scene by scene as the live goes on. Identify the live by `video_id`, by URL, or by `channel` (its live now): send exactly one of the three. The video must be live now.\n\nThe call starts a **session** and answers at once with its `id`. From then on the live is watched continuously, until the LIVE ends, you stop the session (`DELETE`), or `max_duration_minutes` is reached. A session must be followed: closing your connection does not stop it, but a session nobody follows for a while (no event stream open on it, no read of it, no webhook delivering) stops by itself with `end_reason: \"no_reader\"`.\n\n**Reading the scenes.** Three ways, which can be combined:\n\n| How | Call | Best for |\n|---|---|---|\n| Event stream | `GET /youtube/live/watch/events` | Receiving each scene as it is written, over one HTTP connection for all your YouTube sessions |\n| Polling | `GET /youtube/live/watch/{session_id}?after_seq=N` | Simple integrations, and catching up after an interruption |\n| Webhook | `webhook_url` in this request | Servers that prefer to be called |\n\n**A scene** says what the picture shows between its `start` and its `end` (`description`) and gives the text readable on screen (`on_screen_text`). It is delivered once, typically ten to twenty seconds after it was on air, and never changes. Scenes are numbered (`seq`) and follow each other: a person, a place or an object already seen is referred to as such (\"the same man\").\n\n**What is said is not in the scenes.** For the words of the LIVE, transcribe it with `POST /youtube/live/transcribe`: a LIVE can be watched and transcribed at the same time, in two sessions.\n\n**One session per live.** Starting a session on a live your organization already watches returns the running session (`200`) instead of a second one.\n\nA session and its scenes stay readable for 24 hours after it ends.\n\nAn organization can watch a limited number of LIVEs at the same time (TikTok and YouTube together, counted apart from the LIVEs it transcribes), depending on its plan; past it the call answers `429 too_many_active_sessions`. When the service cannot take one more live at that moment, the call answers `503 system_overload` with `retry_after_seconds`: nothing was started, retry later. See https://docs.vidnavigator.com/api-reference/rate-limiting\n\nUsually answers in 1-5 s, sometimes up to ~30 s; allow a client timeout of 120 s.",
+        "operationId": "startYouTubeLiveWatch",
+        "tags": [
+          "Watch"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "Exactly one of `video_id`, `url` or `channel`.",
+                "properties": {
+                  "video_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{11}$",
+                    "description": "The ID of a YouTube video that is live now, e.g. the `id` of a `POST /youtube/live/search` result.",
+                    "example": "aBcDeFgHiJk"
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "The live's URL (`https://www.youtube.com/watch?v=<id>`, `https://youtu.be/<id>`, `https://www.youtube.com/live/<id>`), or a channel URL (`https://www.youtube.com/@handle`, `https://www.youtube.com/@handle/live`, `https://www.youtube.com/channel/UC...`): its live now.",
+                    "example": "https://www.youtube.com/watch?v=aBcDeFgHiJk"
+                  },
+                  "channel": {
+                    "type": "string",
+                    "description": "A YouTube channel, by `@handle`, channel URL or channel ID (`UC...`): the live it broadcasts now.",
+                    "example": "@example_channel"
+                  },
+                  "max_duration_minutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1440,
+                    "default": 60,
+                    "description": "The session stops by itself once this many minutes of the LIVE were watched (`end_reason: \"max_duration_reached\"`). A LIVE can last many hours: set what you need."
+                  },
+                  "webhook_url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Where to POST the scenes as they come, and the end of the session (`LiveWatchWebhookEvent`). Must be a publicly reachable https URL. The account-level default webhook is not used for LIVE watching. See https://docs.vidnavigator.com/webhooks",
+                    "example": "https://example.com/hooks/vidnavigator"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The session is started. Its `status` is `starting`, then `watching` once the first picture has come, a few seconds later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "session": {
+                          "$ref": "#/components/schemas/LiveWatchSession"
+                        },
+                        "events_url": {
+                          "type": "string",
+                          "description": "The event stream of this session: `GET /youtube/live/watch/events?session_id=<id>`.",
+                          "example": "/v1/youtube/live/watch/events?session_id=3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55"
+                        },
+                        "check_status_url": {
+                          "type": "string",
+                          "description": "The session and its scenes: `GET /youtube/live/watch/{session_id}`.",
+                          "example": "/v1/youtube/live/watch/3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Your organization already watches this live: the running session is returned, no second one is started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "session": {
+                          "$ref": "#/components/schemas/LiveWatchSession"
+                        },
+                        "events_url": {
+                          "type": "string",
+                          "description": "The event stream of this session: `GET /youtube/live/watch/events?session_id=<id>`.",
+                          "example": "/v1/youtube/live/watch/events?session_id=3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55"
+                        },
+                        "check_status_url": {
+                          "type": "string",
+                          "description": "The session and its scenes: `GET /youtube/live/watch/{session_id}`.",
+                          "example": "/v1/youtube/live/watch/3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid. `error` names what is wrong and `message` says how to fix it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "request_body_required",
+                        "invalid_parameter",
+                        "invalid_video_id",
+                        "invalid_url",
+                        "invalid_channel",
+                        "invalid_max_duration_minutes"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "404": {
+            "description": "No such live: the video does not exist or is private, or the channel does not exist or is not live now (`live_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "live_not_found"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "live_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The video is not live now: the live has ended or has not started yet, or the video is not a live (`live_ended`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "live_ended"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "live_ended"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Your organization watches as many LIVEs at once as its plan allows (`too_many_active_sessions`): stop a session or wait for one to end. Or too many requests (`rate_limit_exceeded`): wait `Retry-After` seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "too_many_active_sessions",
+                        "rate_limit_exceeded"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "too_many_active_sessions",
+                        "rate_limit_exceeded"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "YouTube did not serve this live or its picture (`live_unavailable`): retry later. A live restricted to members or by age cannot be watched.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "live_unavailable"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "live_unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Watching LIVEs is not enabled for the organization of this API key (`access_denied`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/SystemOverload"
+          }
+        }
+      },
+      "get": {
+        "summary": "List YouTube LIVE watch sessions",
+        "description": "The YouTube LIVE watch sessions of your organization, newest first: the ones in progress, or with `status=all` the ended ones too (kept 24 hours). Up to 100 sessions.",
+        "operationId": "listYouTubeLiveWatches",
+        "tags": [
+          "Watch"
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "`active` for the sessions in progress (`starting` or `watching`), `all` to add the ended and failed ones.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "all"
+              ],
+              "default": "active"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sessions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "sessions": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/LiveWatchSession"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Watching LIVEs is not enabled for the organization of this API key (`access_denied`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/youtube/live/watch/events": {
+      "get": {
+        "summary": "Stream YouTube LIVE watch events",
+        "description": "The events of your organization's LIVE watch sessions, as they happen, over one HTTP connection that stays open ([Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html), `text/event-stream`). One connection carries every session of the organization on this path's platform: `GET /tiktok/live/watch/events` the TikTok sessions, `GET /youtube/live/watch/events` the YouTube ones. Every event says its session's `platform`. `session_id` keeps the events of one session. The events of LIVE transcription have streams of their own.\n\n| `event` | `data` | When |\n|---|---|---|\n| `started` | `session_id`, `platform`, `status`, `started_at` | The session starts watching |\n| `scene` | `session_id`, `platform` and a scene (`LiveScene`) | A scene is written: it will not change |\n| `ended` | `session_id`, `platform`, `status`, `end_reason`, `error`, `duration_seconds`, `billed_seconds`, `scenes_count`, `ended_at` | The session is over |\n\n```\nid: 4821\nevent: scene\ndata: {\"session_id\":\"3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55\",\"seq\":12,\"start\":64.5,\"end\":70.0,\"description\":\"The same woman pours the sauce into the pan and stirs.\",\"on_screen_text\":\"STEP 3: THE SAUCE\",\"timestamp\":\"2026-12-28T11:20:03.290Z\",\"platform\":\"youtube\"}\n```\n\n**Resuming.** Every event has an `id`, a number that grows with each event of your organization. The numbers are shared by both platforms, so a stream can skip some. When the connection is cut, reconnect with the last id you received in the `Last-Event-ID` header (an `EventSource` does it by itself) or in `after`: the stream resumes with the event that followed, so no scene is lost. Without either, the stream starts with the events to come; when `session_id` names a session that is already over, it starts with that session's `ended` event. The stream opens with the id it starts after and a `retry` delay, so a connection cut before any event still resumes where it should. The events of a session are kept until 24 hours after it ends.\n\nA comment line (`: keep-alive`) is sent every 15 seconds when there is nothing else to send. Connections are closed from time to time (deployments): reconnect with the last id.",
+        "operationId": "streamYouTubeLiveWatchEvents",
+        "tags": [
+          "Watch"
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": false,
+            "description": "Keep the events of this session only.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "Resume after this event id (same as the `Last-Event-ID` header). `0` replays every event still kept.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": false,
+            "description": "The id of the last event received on a previous connection.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stream of events. It stays open until you close it.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "Server-Sent Events: `id`, `event` and `data` lines, `data` being one JSON object."
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "description": "No session with this id in your organization (`session_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "session_not_found"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "session_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Watching LIVEs is not enabled for the organization of this API key (`access_denied`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/youtube/live/watch/{session_id}": {
+      "get": {
+        "summary": "Get a YouTube LIVE watch session and its scenes",
+        "description": "The state of a session and its scenes, in order. Read the scenes in pages: pass the `pagination.next_after_seq` of an answer as `after_seq` of the next call to receive only what came since. While the session is `watching`, call again to follow the LIVE; this is also how to catch up after an interruption of the event stream.\n\nA session and its scenes stay readable for 24 hours after it ends.",
+        "operationId": "getYouTubeLiveWatch",
+        "tags": [
+          "Watch"
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "description": "The `id` of the session, as returned when it was started.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after_seq",
+            "in": "query",
+            "required": false,
+            "description": "Return the scenes whose `seq` is greater than this.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The session and a page of its scenes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "session": {
+                          "$ref": "#/components/schemas/LiveWatchSession"
+                        },
+                        "scenes": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/LiveScene"
+                          }
+                        },
+                        "pagination": {
+                          "type": "object",
+                          "properties": {
+                            "after_seq": {
+                              "type": "integer"
+                            },
+                            "next_after_seq": {
+                              "type": "integer",
+                              "description": "The `seq` of the last scene returned: the `after_seq` of the next call."
+                            },
+                            "has_more": {
+                              "type": "boolean",
+                              "description": "True when scenes after `next_after_seq` already exist."
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "description": "No YouTube LIVE watch session with this id in your organization (`session_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "session_not_found"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "session_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Watching LIVEs is not enabled for the organization of this API key (`access_denied`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Stop a YouTube LIVE watch session",
+        "description": "Stop watching a live. The session usually ends within a few seconds (`status: \"ended\"`, `end_reason: \"stopped\"`), sometimes half a minute: the scenes under way are written first. Until then the answer shows `stop_requested: true`. The scenes stay readable for 24 hours. Stopping a session that is already over changes nothing and answers its final state.",
+        "operationId": "stopYouTubeLiveWatch",
+        "tags": [
+          "Watch"
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "description": "The `id` of the session, as returned when it was started.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The session, stopped or being stopped.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "session": {
+                          "$ref": "#/components/schemas/LiveWatchSession"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No YouTube LIVE watch session with this id in your organization (`session_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "session_not_found"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "session_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Watching LIVEs is not enabled for the organization of this API key (`access_denied`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "access_denied",
+                        "insufficient_scope"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -10283,13 +12057,14 @@
                     "scene_analysis_hour",
                     "frame_analysis",
                     "watch_hour",
-                    "live_transcription_hour"
+                    "live_transcription_hour",
+                    "live_watch_hour"
                   ],
                   "description": "The kind of charge."
                 },
                 "quantity": {
                   "type": "number",
-                  "description": "Net units consumed (hours for `transcription_hour`, `watch_hour` and `live_transcription_hour`, frames for `frame_analysis`)."
+                  "description": "Net units consumed (hours for `transcription_hour`, `watch_hour`, `live_transcription_hour` and `live_watch_hour`, frames for `frame_analysis`)."
                 },
                 "credits": {
                   "type": "number",
@@ -10491,7 +12266,15 @@
                     "$ref": "#/components/schemas/ActivityCount"
                   }
                 ],
-                "description": "Hours of TikTok LIVE transcribed in real time (`/tiktok/live/transcribe`)"
+                "description": "Hours of TikTok and YouTube LIVEs transcribed in real time (`/tiktok/live/transcribe`, `/youtube/live/transcribe`)"
+              },
+              "live_watch_hour": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ActivityCount"
+                  }
+                ],
+                "description": "Hours of TikTok and YouTube LIVEs watched in real time (`/tiktok/live/watch`, `/youtube/live/watch`)"
               }
             }
           },
@@ -13253,6 +15036,267 @@
           }
         }
       },
+      "LiveWatchSession": {
+        "type": "object",
+        "description": "A session that watches one LIVE in real time: a TikTok LIVE room or a YouTube live.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "tiktok",
+              "youtube"
+            ],
+            "description": "The platform of the LIVE: `tiktok` (started with `POST /tiktok/live/watch`) or `youtube` (`POST /youtube/live/watch`)."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "starting",
+              "watching",
+              "ended",
+              "failed"
+            ],
+            "description": "`starting`: accepted, no picture yet (a few seconds). `watching`: the LIVE is being watched. `ended`: over, see `end_reason`. `failed`: could not go on, see `error`."
+          },
+          "end_reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "live_ended",
+              "stopped",
+              "max_duration_reached",
+              "insufficient_credits",
+              "no_reader"
+            ],
+            "description": "Why an `ended` session ended: the LIVE ended, you stopped it, `max_duration_minutes` was reached, the organization ran out of credits, or nobody followed the session for a while (`no_reader`: no event stream open on it, no read of it, no webhook delivering; see https://docs.vidnavigator.com/guides/tiktok-live-watch). Null otherwise."
+          },
+          "error": {
+            "type": "object",
+            "nullable": true,
+            "description": "Why a `failed` session failed. Null otherwise.",
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "stream_unavailable",
+                  "description_unavailable",
+                  "no_capacity",
+                  "internal_error"
+                ],
+                "description": "`stream_unavailable`: the picture of the LIVE could not be read. `description_unavailable`: the picture could not be described. `no_capacity`: no place was free to watch the LIVE, or to go on watching it. `internal_error`: an unexpected error."
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          },
+          "room": {
+            "type": "object",
+            "description": "The LIVE being watched. TikTok: the room (`id` the room ID, `author` the streamer). YouTube: the live video (`id` the video ID, `url` its watch URL, `author` its channel).",
+            "properties": {
+              "id": {
+                "type": "string",
+                "example": "7705498471838665494",
+                "description": "TikTok: the LIVE room ID. YouTube: the video ID."
+              },
+              "title": {
+                "type": "string",
+                "nullable": true
+              },
+              "url": {
+                "type": "string",
+                "nullable": true,
+                "example": "https://www.tiktok.com/@tiktok/live",
+                "description": "The LIVE's page: `https://www.tiktok.com/@username/live` or `https://www.youtube.com/watch?v=<id>`."
+              },
+              "author": {
+                "type": "object",
+                "properties": {
+                  "unique_id": {
+                    "type": "string",
+                    "nullable": true,
+                    "description": "TikTok: the streamer's username. YouTube: the channel ID (`UC...`)."
+                  },
+                  "nickname": {
+                    "type": "string",
+                    "nullable": true,
+                    "description": "The streamer's display name, or the YouTube channel's name."
+                  }
+                },
+                "description": "Who is live: the TikTok streamer, or the YouTube channel."
+              }
+            }
+          },
+          "max_duration_minutes": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the session started watching."
+          },
+          "ended_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "duration_seconds": {
+            "type": "number",
+            "description": "Seconds of the LIVE watched so far."
+          },
+          "billed_seconds": {
+            "type": "number",
+            "description": "Seconds of the LIVE described so far: `duration_seconds` without the passages that were not described."
+          },
+          "scenes_count": {
+            "type": "integer",
+            "description": "Scenes so far: the `seq` of the last one."
+          },
+          "stop_requested": {
+            "type": "boolean",
+            "description": "True once a stop was asked and until the session has ended."
+          }
+        }
+      },
+      "LiveScene": {
+        "type": "object",
+        "description": "What a LIVE shows between `start` and `end`. A scene never changes once it is delivered.",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "description": "Number of the scene in its session, from 1, without gaps.",
+            "example": 12
+          },
+          "start": {
+            "type": "number",
+            "description": "Start of the scene, in seconds of LIVE watched since the start of the session.",
+            "example": 64.5
+          },
+          "end": {
+            "type": "number",
+            "description": "End of the scene, on the same clock. When the next scene starts later, the picture usually did not change in between.",
+            "example": 70.0
+          },
+          "description": {
+            "type": "string",
+            "description": "What is visible: people, setting, action, objects. A person, a place or an object already seen is referred to as such (\"the same woman\"), and the description says what changed.",
+            "example": "The same woman pours the sauce into the pan and stirs."
+          },
+          "on_screen_text": {
+            "type": "string",
+            "description": "Text readable on screen (captions, titles, banners, signs), verbatim. Empty when there is none.",
+            "example": "STEP 3: THE SAUCE"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the scene started on air, to within a few seconds (UTC)."
+          }
+        },
+        "required": [
+          "seq",
+          "start",
+          "end",
+          "description",
+          "on_screen_text"
+        ]
+      },
+      "LiveWatchWebhookEvent": {
+        "type": "object",
+        "description": "The JSON body POSTed to the `webhook_url` of a LIVE watch session. Signed and delivered like every webhook (see `WebhookEvent` for the headers and the signature); `X-VidNavigator-Task-Id` holds the session id.\n\nThe event's name starts with the session's platform. `tiktok_live_watch.scenes` (`youtube_live_watch.scenes`) carries the scenes since the previous delivery, in order, at most one delivery every two seconds. `tiktok_live_watch.ended` (`youtube_live_watch.ended`) is sent once, when the session is over.\n\nA delivery that fails is tried a second time, then skipped; after five skipped deliveries in a row, no more are sent for this session. Every scene stays readable with `GET /tiktok/live/watch/{session_id}` (`GET /youtube/live/watch/{session_id}`).",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "evt_9f2c1b4e8a7d4c1e9b3a5f6d7c8e9a0b"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "tiktok_live_watch.scenes",
+              "tiktok_live_watch.ended",
+              "youtube_live_watch.scenes",
+              "youtube_live_watch.ended"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "api_version": {
+            "type": "string",
+            "example": "1.0.0"
+          },
+          "data": {
+            "type": "object",
+            "description": "For `scenes`: `session_id`, `platform` and `scenes`. For `ended`: `session_id`, `platform`, `status`, `end_reason`, `error`, `duration_seconds`, `billed_seconds`, `scenes_count` and `ended_at`.",
+            "properties": {
+              "session_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "platform": {
+                "type": "string",
+                "enum": [
+                  "tiktok",
+                  "youtube"
+                ]
+              },
+              "scenes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LiveScene"
+                }
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ended",
+                  "failed"
+                ]
+              },
+              "end_reason": {
+                "type": "string",
+                "nullable": true
+              },
+              "error": {
+                "type": "object",
+                "nullable": true,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                }
+              },
+              "duration_seconds": {
+                "type": "number"
+              },
+              "billed_seconds": {
+                "type": "number"
+              },
+              "scenes_count": {
+                "type": "integer"
+              },
+              "ended_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
       "YouTubeListedVideo": {
         "type": "object",
         "description": "A video as YouTube lists it, in search results or on a channel's page: no AI analysis, no transcript.",
@@ -14516,7 +16560,7 @@
     },
     {
       "name": "Watch",
-      "description": "Read what a video or an uploaded file shows, scene by scene, along with its transcript"
+      "description": "Read what a video or an uploaded file shows, scene by scene, along with its transcript, and what a TikTok or YouTube LIVE shows while it is on air"
     },
     {
       "name": "Extraction",
