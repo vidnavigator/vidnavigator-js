@@ -7,6 +7,7 @@ export * from './Namespace';
 export * from './SearchResult';
 export * from './TikTok';
 export * from './LiveTranscription';
+export * from './LiveWatch';
 export * from './TranscriptSegment';
 export * from './TweetStatement';
 export * from './VideoInfo';

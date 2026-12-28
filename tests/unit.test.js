@@ -596,6 +596,7 @@ const USAGE_DATA_JSON = {
     transcription_hour: { used: 0.5, unit: 'hours' },
     watch_hour: { used: 1.25, unit: 'hours' },
     live_transcription_hour: { used: 2.5, unit: 'hours' },
+    live_watch_hour: { used: 0.75, unit: 'hours' },
     frame_analysis: { used: 120, unit: 'frames' },
   },
   channels_indexed: { used: 0, limit: 10, remaining: 10, percentage: 0 },
@@ -611,8 +612,10 @@ const USAGE_DATA_JSON = {
   assert(ud.usage.watchHour instanceof sdk.ActivityCount && ud.usage.watchHour.used === 1.25 && ud.usage.watchHour.unit === 'hours', 'UsageData.usage.watchHour');
   assert(ud.usage.frameAnalysis instanceof sdk.ActivityCount && ud.usage.frameAnalysis.used === 120 && ud.usage.frameAnalysis.unit === 'frames', 'UsageData.usage.frameAnalysis');
   assert(ud.usage.liveTranscriptionHour instanceof sdk.ActivityCount && ud.usage.liveTranscriptionHour.used === 2.5 && ud.usage.liveTranscriptionHour.unit === 'hours', 'UsageData.usage.liveTranscriptionHour');
-  const { live_transcription_hour: _noLive, ...usageWithoutLive } = USAGE_DATA_JSON.usage;
-  assert(sdk.UsageData.fromJSON({ ...USAGE_DATA_JSON, usage: usageWithoutLive }).usage.liveTranscriptionHour === undefined, 'UsageData.usage.liveTranscriptionHour absent stays undefined');
+  assert(ud.usage.liveWatchHour instanceof sdk.ActivityCount && ud.usage.liveWatchHour.used === 0.75 && ud.usage.liveWatchHour.unit === 'hours', 'UsageData.usage.liveWatchHour');
+  const { live_transcription_hour: _noLive, live_watch_hour: _noLiveWatch, ...usageWithoutLive } = USAGE_DATA_JSON.usage;
+  const withoutLive = sdk.UsageData.fromJSON({ ...USAGE_DATA_JSON, usage: usageWithoutLive }).usage;
+  assert(withoutLive.liveTranscriptionHour === undefined && withoutLive.liveWatchHour === undefined, 'UsageData.usage.liveTranscriptionHour and liveWatchHour absent stay undefined');
   assert(ud.usage.sceneAnalysisHour instanceof sdk.ActivityCount && ud.usage.sceneAnalysisHour.used === 0.25 && ud.usage.sceneAnalysisHour.unit === 'hours', 'UsageData.usage.sceneAnalysisHour');
   assert(ud.usage.transcriptionHour.used === 0.5 && ud.usage.standardRequest.used === 3, 'UsageData.usage keeps the other counters');
   assert(ud.usagePeriod.start instanceof Date && ud.usagePeriod.start.toISOString() === '2026-11-01T00:00:00.000Z', 'UsageData.usagePeriod.start is a Date');
@@ -833,6 +836,8 @@ const YT_COMMENTS_JSON = [
     'stopTikTokLiveTranscription', 'streamTikTokLiveTranscriptionEvents',
     'startYouTubeLiveTranscription', 'listYouTubeLiveTranscriptions', 'getYouTubeLiveTranscription',
     'stopYouTubeLiveTranscription', 'streamYouTubeLiveTranscriptionEvents',
+    'startTikTokLiveWatch', 'listTikTokLiveWatches', 'getTikTokLiveWatch', 'stopTikTokLiveWatch', 'streamTikTokLiveWatchEvents',
+    'startYouTubeLiveWatch', 'listYouTubeLiveWatches', 'getYouTubeLiveWatch', 'stopYouTubeLiveWatch', 'streamYouTubeLiveWatchEvents',
     'getTranscript', 'searchYouTube',
     'listYouTubeSearch', 'listYouTubeLive', 'listYouTubeChannelVideos', 'getYouTubeLiveInfo',
     'searchSnapchat', 'getSnapchatHashtagVideos', 'getSnapchatTopicVideos', 'getSnapchatTrendingVideos',
@@ -988,6 +993,24 @@ const YT_COMMENTS_JSON = [
   });
   const ytEndedEvent = sdk.constructWebhookEvent(ytEndedBody, `t=${t},v1=${sign(ytEndedBody)}`, secret, opts);
   assert(ytEndedEvent.type === 'youtube_live_transcribe.ended' && ytEndedEvent.data.end_reason === 'stopped' && ytEndedEvent.data.segments_count === 31, 'constructWebhookEvent parses a youtube_live_transcribe.ended event');
+  // The webhook of a LIVE watch session, on both platforms: scenes, then the end.
+  for (const platform of ['tiktok', 'youtube']) {
+    const session_id = '7a1d2f3e-4b5c-4d6e-8f70-1a2b3c4d5e6f';
+    const signed = (type, data) => {
+      const raw = JSON.stringify({ id: 'evt_8', type, created_at: '2026-12-28T18:00:20.000Z', api_version: '1.0.0', data: { session_id, platform, ...data } });
+      return sdk.constructWebhookEvent(raw, `t=${t},v1=${sign(raw)}`, secret, opts);
+    };
+    const scenesEvent = signed(`${platform}_live_watch.scenes`, {
+      scenes: [{ seq: 3, start: 24, end: 31, description: 'A presenter at a desk.', on_screen_text: 'BREAKING NEWS', timestamp: '2026-12-28T18:00:05.000Z' }],
+    });
+    assert(scenesEvent.type === `${platform}_live_watch.scenes` && scenesEvent.data.platform === platform && scenesEvent.data.session_id === session_id, `constructWebhookEvent parses a ${platform}_live_watch.scenes event`);
+    const hookScene = sdk.LiveScene.fromJSON(scenesEvent.data.scenes[0]);
+    assert(hookScene.seq === 3 && hookScene.on_screen_text === 'BREAKING NEWS' && hookScene.timestamp instanceof Date, `a ${platform} webhook scene parses with LiveScene.fromJSON`);
+    const watchEnded = signed(`${platform}_live_watch.ended`, {
+      status: 'ended', end_reason: 'no_reader', error: null, duration_seconds: 140.5, billed_seconds: 132, scenes_count: 18, ended_at: '2026-12-28T18:02:20.000Z',
+    });
+    assert(watchEnded.type === `${platform}_live_watch.ended` && watchEnded.data.end_reason === 'no_reader' && watchEnded.data.billed_seconds === 132 && watchEnded.data.scenes_count === 18, `constructWebhookEvent parses a ${platform}_live_watch.ended event`);
+  }
 
   try {
     sdk.constructWebhookEvent(body, header, 'wrong-secret', opts);
@@ -3279,6 +3302,265 @@ async function runYouTubeLiveEventStreamTests() {
   }
 }
 
+// --- LIVE watch in real time: the same five methods on TikTok and on YouTube ---
+
+const WATCH_SESSION_ID = '7a1d2f3e-4b5c-4d6e-8f70-1a2b3c4d5e6f';
+
+/** What differs from one platform to the other: the names of the methods, the path, how a LIVE is named. */
+const LIVE_WATCH_PLATFORMS = [
+  {
+    platform: 'tiktok',
+    path: '/tiktok/live/watch',
+    start: 'startTikTokLiveWatch', list: 'listTikTokLiveWatches', get: 'getTikTokLiveWatch',
+    stop: 'stopTikTokLiveWatch', stream: 'streamTikTokLiveWatchEvents',
+    room: { id: LIVE_ROOM_ID, title: 'Night stream', url: 'https://www.tiktok.com/@streamer/live', author: { unique_id: 'streamer', nickname: 'The Streamer' } },
+    named: [{ room_id: LIVE_ROOM_ID }, { username: '@streamer' }, { url: 'https://www.tiktok.com/@streamer/live' }],
+    refused: [{}, { max_duration_minutes: 5 }, { room_id: LIVE_ROOM_ID, username: 'streamer' }, { video_id: YT_VIDEO_ID }, { channel: '@SomeNewsChannel' }],
+    refusal: 'Pass exactly one of room_id, username or url',
+    platformErrors: [
+      ['start 502 live_room_unavailable', 502, 'live_room_unavailable', 'TikTok did not serve this LIVE room', 'ServerError'],
+      ['start 404 live_not_found', 404, 'live_not_found', 'No TikTok LIVE room found', 'NotFoundError'],
+    ],
+  },
+  {
+    platform: 'youtube',
+    path: '/youtube/live/watch',
+    start: 'startYouTubeLiveWatch', list: 'listYouTubeLiveWatches', get: 'getYouTubeLiveWatch',
+    stop: 'stopYouTubeLiveWatch', stream: 'streamYouTubeLiveWatchEvents',
+    room: { id: YT_VIDEO_ID, title: 'News live', url: `https://www.youtube.com/watch?v=${YT_VIDEO_ID}`, author: { unique_id: YT_CHANNEL_ID, nickname: 'The News Channel' } },
+    named: [{ video_id: YT_VIDEO_ID }, { channel: '@SomeNewsChannel' }, { url: 'https://youtu.be/n6IyJ5RNt9I' }],
+    refused: [{}, { max_duration_minutes: 5 }, { video_id: YT_VIDEO_ID, channel: '@SomeNewsChannel' }, { room_id: LIVE_ROOM_ID }, { username: 'streamer' }],
+    refusal: 'Pass exactly one of video_id, url or channel',
+    platformErrors: [
+      ['start 502 live_unavailable', 502, 'live_unavailable', 'YouTube did not serve this live', 'ServerError'],
+      ['start 404 live_not_found', 404, 'live_not_found', 'This channel is not live now', 'NotFoundError'],
+      ['start 400 invalid_video_id', 400, 'invalid_video_id', 'video_id must be a YouTube video ID', 'BadRequestError'],
+      ['start 400 invalid_channel', 400, 'invalid_channel', 'channel must be a @handle, a channel URL or a channel ID', 'BadRequestError'],
+    ],
+  },
+];
+
+function watchSessionJSON(of, overrides = {}) {
+  return {
+    id: WATCH_SESSION_ID, platform: of.platform, status: 'watching', end_reason: null, error: null, room: of.room,
+    max_duration_minutes: 60, created_at: '2026-12-28T18:00:00.000Z', started_at: '2026-12-28T18:00:02.500Z', ended_at: null,
+    duration_seconds: 64.2, billed_seconds: 56, scenes_count: 9, stop_requested: false,
+    ...overrides,
+  };
+}
+
+function liveSceneJSON(seq, description, overrides = {}) {
+  return { seq, start: seq * 8 - 8, end: seq * 8, description, on_screen_text: '', timestamp: '2026-12-28T18:00:10.000Z', ...overrides };
+}
+
+async function runLiveWatchTests(of) {
+  const client = new sdk.VidNavigatorClient({ apiKey: 'test-key', axiosConfig: { timeout: 30000 } });
+  const calls = [];
+  let reply = null;
+  client.request = async (method, url, data, params, extraHeaders, minTimeoutMs) => {
+    calls.push({ method, url, data, params, minTimeoutMs });
+    return reply;
+  };
+
+  // Start: the LIVE named each way, the options passed through, nothing added.
+  const startData = {
+    session: watchSessionJSON(of, { status: 'starting', started_at: null, duration_seconds: 0, billed_seconds: 0, scenes_count: 0 }),
+    events_url: `/v1${of.path}/events?session_id=${WATCH_SESSION_ID}`,
+    check_status_url: `/v1${of.path}/${WATCH_SESSION_ID}`,
+  };
+  reply = { status: 'success', data: startData };
+  const request = { ...of.named[0], max_duration_minutes: 90, webhook_url: 'https://example.com/hooks/vidnavigator' };
+  const started = await client[of.start](request);
+  let call = calls.pop();
+  assert(call.method === 'POST' && call.url === of.path, `${of.start} posts ${of.path}`);
+  assert(JSON.stringify(call.data) === JSON.stringify(request), `${of.start} passes the request through`);
+  assert(call.minTimeoutMs === 120000, `${of.start} asks for a 120 s minimum timeout`);
+  const { session } = started;
+  assert(session instanceof sdk.LiveWatchSession && session.id === WATCH_SESSION_ID && session.platform === of.platform, `${of.start}: a LiveWatchSession, its id and platform`);
+  assert(session.status === 'starting' && session.isActive === true && session.started_at === null && session.created_at instanceof Date, `${of.start}: a session starting`);
+  assert(session.room.id === of.room.id && session.room.author.unique_id === of.room.author.unique_id, `${of.start}: the room watched`);
+  assert(session.max_duration_minutes === 60 && session.billed_seconds === 0 && session.scenes_count === 0, `${of.start}: counters`);
+  assert(started.events_url === startData.events_url && started.check_status_url === startData.check_status_url, `${of.start}: events_url / check_status_url`);
+  for (const named of of.named) {
+    await client[of.start](named);
+    assert(JSON.stringify(calls.pop().data) === JSON.stringify(named), `${of.start} by ${Object.keys(named)[0]} sends nothing else`);
+  }
+
+  // Exactly one way to name the LIVE, that of the platform, checked before anything is sent.
+  calls.length = 0;
+  for (const bad of [...of.refused, undefined]) {
+    const err = await client[of.start](bad).catch((e) => e);
+    assert(err instanceof sdk.VidNavigatorError && err.message === of.refusal, `${of.start} refuses ${JSON.stringify(bad)}`, err && err.message);
+  }
+  assert(calls.length === 0, `${of.start}: a refused start never reaches the API`);
+
+  // List
+  reply = { status: 'success', data: { sessions: [watchSessionJSON(of), watchSessionJSON(of, { id: OTHER_LIVE_SESSION_ID, status: 'ended', end_reason: 'live_ended', ended_at: '2026-12-28T19:00:00.000Z' })] } };
+  const listed = await client[of.list]({ status: 'all' });
+  call = calls.pop();
+  assert(call.method === 'GET' && call.url === of.path && call.params.status === 'all' && call.data === undefined, `${of.list} gets ${of.path} and passes status`);
+  assert(listed.sessions.length === 2 && listed.sessions.every((s) => s instanceof sdk.LiveWatchSession), `${of.list} parses the sessions`);
+  assert(listed.sessions[0].isActive && !listed.sessions[1].isActive && listed.sessions[1].end_reason === 'live_ended' && listed.sessions[1].ended_at instanceof Date, `${of.list}: a session watching, a session ended`);
+  reply = { status: 'success', data: {} };
+  assert((await client[of.list]()).sessions.length === 0 && calls.pop().params === undefined, `${of.list}: no query by default, no session`);
+
+  // Get
+  reply = {
+    status: 'success',
+    data: {
+      session: watchSessionJSON(of),
+      scenes: [liveSceneJSON(8, 'A presenter at a desk.', { on_screen_text: 'BREAKING NEWS' }), liveSceneJSON(9, 'A street at night.', { on_screen_text: undefined, timestamp: null })],
+      pagination: { after_seq: 7, next_after_seq: 9, has_more: false },
+    },
+  };
+  const page = await client[of.get](WATCH_SESSION_ID, { after_seq: 7, limit: 2 });
+  call = calls.pop();
+  assert(call.method === 'GET' && call.url === `${of.path}/${WATCH_SESSION_ID}` && call.params.after_seq === 7 && call.params.limit === 2, `${of.get} gets ${of.path}/{session_id} with after_seq / limit`);
+  assert(page.session instanceof sdk.LiveWatchSession && page.session.status === 'watching' && page.session.isActive && page.session.duration_seconds === 64.2 && page.session.billed_seconds === 56 && page.session.scenes_count === 9, `${of.get}: the session and its counters`);
+  assert(page.scenes.length === 2 && page.scenes.every((s) => s instanceof sdk.LiveScene), `${of.get}: scenes parsed`);
+  assert(page.scenes[0].seq === 8 && page.scenes[0].start === 56 && page.scenes[0].end === 64 && page.scenes[0].description === 'A presenter at a desk.' && page.scenes[0].on_screen_text === 'BREAKING NEWS' && page.scenes[0].timestamp.toISOString() === '2026-12-28T18:00:10.000Z', `${of.get}: scene fields`);
+  assert(page.scenes[1].on_screen_text === '' && page.scenes[1].timestamp === null, `${of.get}: a scene without text or timestamp`);
+  assert(page.pagination.next_after_seq === 9 && page.pagination.has_more === false && !('partial' in page), `${of.get}: pagination`);
+  await client[of.get](WATCH_SESSION_ID, { after_seq: 0 });
+  call = calls.pop();
+  assert(call.params.after_seq === 0 && !('limit' in call.params), `${of.get} sends after_seq 0, and no limit when none is given`);
+  await client[of.get](WATCH_SESSION_ID);
+  assert(calls.pop().params === undefined, `${of.get} without query`);
+  await client[of.get]('a/b?c');
+  assert(calls.pop().url === `${of.path}/a%2Fb%3Fc`, `${of.get} encodes the session id in the path`);
+
+  // Stop
+  reply = { status: 'success', data: { session: watchSessionJSON(of, { stop_requested: true }) } };
+  const stopping = await client[of.stop](WATCH_SESSION_ID);
+  call = calls.pop();
+  assert(call.method === 'DELETE' && call.url === `${of.path}/${WATCH_SESSION_ID}` && call.data === undefined, `${of.stop} deletes ${of.path}/{session_id}`);
+  assert(stopping.session instanceof sdk.LiveWatchSession && stopping.session.stop_requested === true && stopping.session.isActive, `${of.stop}: stop_requested until the session has ended`);
+
+  calls.length = 0;
+  for (const [label, run] of [
+    [of.get, () => client[of.get]('')],
+    [of.stop, () => client[of.stop](undefined)],
+  ]) {
+    const err = await run().catch((e) => e);
+    assert(err instanceof sdk.VidNavigatorError && err.message.includes('session_id'), `${label} refuses a missing session id`);
+  }
+  assert(calls.length === 0, `${of.platform} LIVE watch calls without a session id never reach the API`);
+
+  // A failed session, and the defaults of fields a server would not send.
+  const failed = sdk.LiveWatchSession.fromJSON(watchSessionJSON(of, { status: 'failed', error: { code: 'description_unavailable', message: 'The LIVE could not be described.' } }));
+  assert(failed.status === 'failed' && !failed.isActive && failed.error.code === 'description_unavailable', `a failed ${of.platform} watch session carries its error`);
+  const bare = sdk.LiveWatchSession.fromJSON({ id: 's', platform: of.platform, status: 'watching' });
+  assert(bare.scenes_count === 0 && bare.duration_seconds === 0 && bare.billed_seconds === 0 && bare.stop_requested === false && bare.end_reason === null && bare.error === null && JSON.stringify(bare.room) === '{}', `${of.platform} watch session defaults`);
+
+  // 201 (started) and 200 (already watching), then the stop, through the real request path.
+  const real = new sdk.VidNavigatorClient({ apiKey: 'k' });
+  const http = makeHttpStub(real);
+  http.on(`POST ${of.path}`, [201, { status: 'success', data: startData }], [200, { status: 'success', data: { ...startData, session: watchSessionJSON(of) } }]);
+  const first = await real[of.start](of.named[0]);
+  const again = await real[of.start](of.named[0]);
+  assert(first.session.status === 'starting' && again.session.id === first.session.id && again.session.status === 'watching', `${of.start}: a 201 is the session started, a 200 the running one`);
+  http.on(`DELETE ${of.path}/${WATCH_SESSION_ID}`, [200, { status: 'success', data: { session: watchSessionJSON(of, { status: 'ended', end_reason: 'stopped' }) } }]);
+  assert((await real[of.stop](WATCH_SESSION_ID)).session.end_reason === 'stopped' && http.last().method === 'DELETE', `${of.stop} through the real request path`);
+}
+
+async function runLiveWatchErrorTests(of) {
+  const client = new sdk.VidNavigatorClient({ apiKey: 'test-key' });
+  const http = makeHttpStub(client);
+  const START = `POST ${of.path}`;
+  const ONE = `${of.path}/${WATCH_SESSION_ID}`;
+  const start = () => client[of.start](of.named[0]);
+  const cases = [
+    ...of.platformErrors.map(([label, status, code, message, cls]) => [label, START, start, status, code, message, cls]),
+    ['start 409 live_ended', START, start, 409, 'live_ended', 'This LIVE is not on air', 'LiveEndedError'],
+    ['start 429 too_many_active_sessions', START, start, 429, 'too_many_active_sessions', 'Your organization already watches as many LIVEs as it can at once', 'TooManyActiveSessionsError'],
+    ['start 429 rate_limit_exceeded', START, start, 429, 'rate_limit_exceeded', 'Too many requests', 'RateLimitExceededError'],
+    ['start 503 system_overload', START, start, 503, 'system_overload', 'LIVE watching is at full capacity right now', 'SystemOverloadError'],
+    ['start 402 insufficient_credits', START, start, 402, 'insufficient_credits', 'Insufficient credits', 'InsufficientCreditsError'],
+    ['start 403 access_denied', START, start, 403, 'access_denied', 'Not enabled for your organization', 'AccessDeniedError'],
+    ['start 400 invalid_parameter', START, start, 400, 'invalid_parameter', 'max_duration_minutes must be an integer from 1 to 1440', 'BadRequestError'],
+    ['start 401', START, start, 401, 'invalid_api_key', 'Invalid API key', 'AuthenticationError'],
+    ['get 404 session_not_found', `GET ${ONE}`, () => client[of.get](WATCH_SESSION_ID), 404, 'session_not_found', 'No LIVE watch session with this id', 'NotFoundError'],
+    ['stop 404 session_not_found', `DELETE ${ONE}`, () => client[of.stop](WATCH_SESSION_ID), 404, 'session_not_found', 'No LIVE watch session with this id', 'NotFoundError'],
+    ['list 400 invalid_parameter', `GET ${of.path}`, () => client[of.list]({ status: 'nope' }), 400, 'invalid_parameter', 'status must be "active" or "all"', 'BadRequestError'],
+  ];
+  const thrown = {};
+  for (const [label, route, run, status, code, message, cls] of cases) {
+    const extra = code === 'system_overload' ? { retry_after_seconds: 60 } : {};
+    http.on(route, [status, { status: 'error', error: code, error_code: code, message, ...extra }]);
+    const e = await run().then(() => null, (err) => err);
+    thrown[label] = e;
+    assert(e instanceof sdk[cls] && e.name === cls, `${of.platform} watch ${label} throws ${cls}`, e && `${e.name}: ${e.message}`);
+    if (e) assert(e.status_code === status && e.error_code === code && e.error_message === message, `${of.platform} watch ${label} carries status_code / error_code / the API's message`);
+  }
+  assert(!(thrown['start 429 too_many_active_sessions'] instanceof sdk.RateLimitExceededError), `${of.platform} watch: too_many_active_sessions is not a RateLimitExceededError`);
+  assert(thrown['start 503 system_overload'].retry_after_seconds === 60, `${of.platform} watch: system_overload carries retry_after_seconds`);
+}
+
+async function runLiveWatchEventStreamTests(of) {
+  const S1 = WATCH_SESSION_ID;
+  const EVENTS_URL = `https://api.vidnavigator.com/v1${of.path}/events`;
+  const from = (data) => ({ session_id: S1, platform: of.platform, ...data });
+  const startedData = from({ status: 'watching', started_at: '2026-12-28T18:00:02.500Z' });
+  const endedData = from({ status: 'ended', end_reason: 'max_duration_reached', error: null, duration_seconds: 600, billed_seconds: 592, scenes_count: 2, ended_at: '2026-12-28T18:10:02.000Z' });
+
+  // One connection: every kind of event, and the end of the session.
+  {
+    const { client, calls } = makeStreamClient([{
+      chunks: [
+        'retry: 3000\n\n',
+        sseEvent('started', startedData, 201) + sseEvent('scene', from(liveSceneJSON(1, 'A presenter at a desk.', { on_screen_text: 'LIVE' })), 204),
+        ': keep-alive\n\n' + sseEvent('scene', from(liveSceneJSON(2, 'A street at night.')), 205) + sseEvent('later_kind', from({}), 206) + sseEvent('ended', endedData, 209),
+      ],
+      end: 'hang',
+    }]);
+    const got = await collectEvents(client[of.stream]({ session_id: S1, after: 0 }));
+    assert(calls.length === 1 && calls[0].url === `${EVENTS_URL}?session_id=${S1}&after=0`, `${of.stream} reads ${of.path}/events (${calls[0] && calls[0].url})`);
+    assert(calls[0].headers['X-API-Key'] === 'test-key' && calls[0].headers.Accept === 'text/event-stream', `${of.stream} sends the API key and asks for an event stream`);
+    assert(got.map((e) => `${e.id}:${e.event}`).join(',') === '201:started,204:scene,205:scene,209:ended', `${of.stream}: events in order with their ids, an unknown kind skipped (${got.map((e) => e.event)})`);
+    assert(got.every((e) => e.platform === of.platform && e.session_id === S1), `${of.stream}: every event says its session and platform`);
+    assert(got[0].data.status === 'watching' && got[0].data.started_at instanceof Date, `${of.stream}: started event data`);
+    assert(got[1].data instanceof sdk.LiveScene && got[1].data.seq === 1 && got[1].data.on_screen_text === 'LIVE' && !('session_id' in got[1].data), `${of.stream}: a scene event carries a LiveScene`);
+    assert(got[3].data.end_reason === 'max_duration_reached' && got[3].data.billed_seconds === 592 && got[3].data.scenes_count === 2 && got[3].data.ended_at instanceof Date, `${of.stream}: ended event data`);
+    assert(calls[0].cancelled && calls[0].init.signal.aborted, `${of.stream} finishes after its session's ended event and closes the connection`);
+  }
+
+  // A dropped connection: the stream resumes after the last id.
+  await withFakeClock(async () => {
+    const { client, calls } = makeStreamClient([
+      { chunks: [sseEvent('scene', from(liveSceneJSON(1, 'One.')), 12)] },
+      { chunks: [sseEvent('ended', endedData, 15)], end: 'hang' },
+    ]);
+    const got = await collectEvents(client[of.stream]({ session_id: S1 }));
+    assert(got.length === 2 && calls.length === 2, `${of.stream} reconnects after a close`);
+    assert(calls[1].headers['Last-Event-ID'] === '12' && calls[1].url === `${EVENTS_URL}?session_id=${S1}&after=12`, `${of.stream} resumes after the last event id`);
+  });
+
+  // A refusal is thrown, never retried.
+  {
+    const { client, calls } = makeStreamClient([{ status: 404, body: { status: 'error', error: 'session_not_found', error_code: 'session_not_found', message: 'No session with this id in your organization' } }]);
+    const err = await collectEvents(client[of.stream]({ session_id: LIVE_SESSION_ID })).then(() => null, (e) => e);
+    assert(err instanceof sdk.NotFoundError && err.error_code === 'session_not_found' && calls.length === 1, `${of.stream} throws session_not_found, not retried`);
+  }
+  {
+    const { client, calls } = makeStreamClient([{ chunks: [] }]);
+    const err = await collectEvents(client[of.stream]({ after: -1 })).then(() => null, (e) => e);
+    assert(err instanceof sdk.VidNavigatorError && err.message.includes('after') && calls.length === 0, `${of.stream} refuses an after that is not an event id`);
+  }
+
+  // The typed event, built from a name and a JSON object.
+  const bare = sdk.liveWatchEventFromJSON(of.platform, 'scene', 7, { session_id: S1, ...liveSceneJSON(1, 'One.') });
+  assert(bare.platform === of.platform && bare.data instanceof sdk.LiveScene, `liveWatchEventFromJSON: platform ${of.platform} when the event does not say it`);
+  assert(sdk.liveWatchEventFromJSON(of.platform, 'final', 7, { session_id: S1 }) === undefined && sdk.liveWatchEventFromJSON(of.platform, 'scene', 7, null) === undefined, 'liveWatchEventFromJSON: unknown name or no object gives undefined');
+}
+
+async function runAllLiveWatchTests() {
+  for (const of of LIVE_WATCH_PLATFORMS) {
+    await runLiveWatchTests(of);
+    await runLiveWatchErrorTests(of);
+    await runLiveWatchEventStreamTests(of);
+  }
+}
+
 // --- YouTube lists without AI: listYouTubeSearch / listYouTubeLive / listYouTubeChannelVideos ---
 async function runYouTubeListTests() {
   // The timeout is raised to 60 s for these calls only, and never lowered.
@@ -3866,6 +4148,7 @@ runClientMethodTests()
   .then(runYouTubeLiveTranscriptionTests)
   .then(runYouTubeLiveTranscriptionErrorTests)
   .then(runYouTubeLiveEventStreamTests)
+  .then(runAllLiveWatchTests)
   .then(runOperationTests)
   .then(runWatchTests)
   .then(runScenesTests)

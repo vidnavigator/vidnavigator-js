@@ -18,6 +18,7 @@ The official JavaScript/TypeScript SDK for the [VidNavigator Developer API](http
 - **YouTube live info** — check one YouTube live or channel right away: live, scheduled or ended, its viewers and likes, and the latest messages of its chat.
 - **Snapchat, without AI** — search Snapchat by keyword and country, read a hashtag's or a topic's Spotlight videos, a country's trending feed, the latest snaps at a place, a public profile with its story and highlights, or one Spotlight video.
 - **TikTok and YouTube LIVE transcription in real time**: what is said in a TikTok LIVE room or a YouTube live, sentence by sentence as it is said, over one event stream, by polling or by webhook.
+- **TikTok and YouTube LIVE watch in real time**: what a TikTok LIVE room or a YouTube live shows, scene by scene while it is on air, with the text readable on screen.
 - **Instagram carousel support** — select a specific video by index, or transcribe every video in a carousel post with one call.
 - **Structured data extraction** — say in plain words what to extract (`what_to_extract`), or define a JSON Schema, and receive typed fields from what a video or a file says and shows, with the moments each value comes from (`evidence`).
 - **YouTube search, with or without analysis** — YouTube's own search results with filters and pagination; with `analyze: true`, the same search, with each video found analysed and ranked against your query; file search with AI ranking/reranking and rich result metadata.
@@ -58,7 +59,7 @@ yarn add vidnavigator
 pnpm add vidnavigator
 ```
 
-**Requirements:** Node.js 16+ (18+ for the LIVE transcription event stream and for the examples that use the global `fetch`) and a [VidNavigator API key](https://vidnavigator.com).
+**Requirements:** Node.js 16+ (18+ for the event streams of LIVE transcription and LIVE watch, and for the examples that use the global `fetch`) and a [VidNavigator API key](https://vidnavigator.com).
 
 The SDK is for server-side use: it reads local files for uploads and schema files, and your API key should never be shipped to a browser.
 
@@ -81,7 +82,7 @@ CommonJS works too: `const { VidNavigatorClient } = require('vidnavigator');`
 | `apiKey` | (required) | Your VidNavigator API key |
 | `baseURL` | `https://api.vidnavigator.com/v1` | API base URL |
 | `axiosConfig` | | Passed to the underlying [axios](https://axios-http.com/docs/req_config) instance: HTTP timeout, proxy, extra headers, ... |
-| `fetch` | the global `fetch` | Reads the [LIVE transcription event stream](#6d-tiktok-live-transcription-in-real-time), the one call that does not go through axios. Pass your own to route the stream through a proxy |
+| `fetch` | the global `fetch` | Reads the event streams of [LIVE transcription](#6d-tiktok-live-transcription-in-real-time) and [LIVE watch](#6e-tiktok-live-watch-in-real-time), the calls that do not go through axios. Pass your own to route the streams through a proxy |
 
 ```ts
 const vn = new VidNavigatorClient({
@@ -258,7 +259,7 @@ const later = vn.watch.resume(savedTaskId);                          // the same
 
 `vn.watchVideo({ video_url, include_usage: true })` is the same call with `include_usage` in the payload, like `transcribeVideo()`.
 
-Errors worth handling: `NotFoundError` with `error_code` `'frames_not_available'` (a live stream, or a clip of a few seconds, has no picture to read) and `BadRequestError` with `error_code` `'video_too_long'` (videos longer than 2 hours are not accepted, except on YouTube).
+Errors worth handling: `NotFoundError` with `error_code` `'frames_not_available'` (a live stream, or a clip of a few seconds, has no picture to read; for a LIVE that is on air, see [TikTok](#6e-tiktok-live-watch-in-real-time) and [YouTube](#10g-youtube-live-watch-in-real-time) LIVE watch) and `BadRequestError` with `error_code` `'video_too_long'` (videos longer than 2 hours are not accepted, except on YouTube).
 
 ### 3. Background jobs: one call, or many at once
 
@@ -668,6 +669,40 @@ try {
 - The event stream needs Node.js 18 or later (it reads with the global `fetch`), or a `fetch` passed in the client configuration.
 - Limits, how long a session stays readable and what LIVE transcription costs: see the [documentation](https://docs.vidnavigator.com).
 - A YouTube live is transcribed the same way: see [YouTube LIVE transcription](#10d-youtube-live-transcription-in-real-time).
+
+### 6e. TikTok LIVE watch in real time
+
+`vn.startTikTokLiveWatch()` watches a TikTok LIVE room while it is on air: it writes what the picture shows, scene by scene, with the text readable on screen. Name the room by `room_id`, `username` or `url` (exactly one); it must be on air. The call answers at once with a session, and `vn.streamTikTokLiveWatchEvents()` delivers each scene as it is written. How many LIVEs can be watched at once depends on the plan: see the [limits](https://docs.vidnavigator.com/api-reference/rate-limiting).
+
+What is said is not in the scenes: for the words, use [LIVE transcription](#6d-tiktok-live-transcription-in-real-time). A LIVE can be watched and transcribed at the same time, in two sessions. For a recorded video, use [`vn.watch()`](#2b-watch-a-video-scenes-next-to-the-transcript).
+
+```ts
+const { session } = await vn.startTikTokLiveWatch({ username: 'tiktok', max_duration_minutes: 10 });
+
+try {
+  for await (const event of vn.streamTikTokLiveWatchEvents({ session_id: session.id, after: 0 })) {
+    if (event.event === 'scene') {
+      const scene = event.data; // a LiveScene: it will not change
+      console.log(`#${scene.seq} ${scene.start.toFixed(1)}s - ${scene.end.toFixed(1)}s ${scene.description}`);
+      if (scene.on_screen_text) console.log('  on screen:', scene.on_screen_text);
+    } else if (event.event === 'ended') {
+      console.log('over:', event.data.end_reason ?? event.data.error?.code);
+    }
+  }
+} finally {
+  await vn.stopTikTokLiveWatch(session.id); // changes nothing when the session is already over
+}
+```
+
+- A scene (`LiveScene`) has its number in the session (`seq`, from 1, without gaps), its `start` and `end` in seconds of LIVE watched since the start of the session, a `description` of the picture, the `on_screen_text` (empty when there is none) and a `timestamp` (a `Date`). It typically comes five to fifteen seconds after it was on air, and never changes. A person, a place or an object already seen is referred to as such ("the same woman").
+- The options are `max_duration_minutes` and `webhook_url`. The session runs until the LIVE ends, you stop it, or `max_duration_minutes` is reached: `end_reason` says which. Starting a LIVE your organization already watches returns the running session.
+- Three ways to read the scenes, which can be combined: the event stream above, polling with `vn.getTikTokLiveWatch(session.id, { after_seq })` (pass `pagination.next_after_seq` of an answer as the next `after_seq`), or a `webhook_url` given at the start.
+- The stream works as the [transcription one](#6d-tiktok-live-transcription-in-real-time): the same `session_id`, `after`, `reconnect` and `signal`, the same reconnection after the last event received. Its events are `started`, `scene` and `ended`. Closing it does not stop the session; a session nobody follows any more stops by itself after a short time (`end_reason: 'no_reader'`).
+- The webhook of a session receives `tiktok_live_watch.scenes` (the scenes since the previous delivery) and `tiktok_live_watch.ended`: `constructWebhookEvent<LiveWatchWebhookEvent>(rawBody, signature, secret)`. The account-wide default webhook is not used: give `webhook_url` at the start.
+- `vn.listTikTokLiveWatches()` lists the sessions in progress, and the ended ones too with `{ status: 'all' }`.
+- Errors at the start: those of LIVE transcription. `TooManyActiveSessionsError` means your organization already watches as many LIVEs at once as it may, TikTok and YouTube together and counted apart from the LIVEs it transcribes.
+- Limits, how long a session stays readable and what LIVE watch costs: see the [documentation](https://docs.vidnavigator.com).
+- A YouTube live is watched the same way: see [YouTube LIVE watch](#10g-youtube-live-watch-in-real-time).
 
 ### 7. Instagram carousel posts (multiple videos)
 
@@ -1162,6 +1197,30 @@ console.log(video.title, video.duration, video.published_at, video.transcript_ur
 - A `SnapchatVideo` has `id`, `url`, `title`, `description`, `caption`, `thumbnail`, `video_url` (the MP4: use it soon after the call, as Snapchat may change it), `duration`, `published_at` as a `Date`, `views`, `likes`, `comments`, `shares`, `creator`, `creator_name`, `creator_url`, `hashtags`, `keywords`, `blocked_countries`, `transcript_url`, `width` and `height`. A field Snapchat does not give is absent.
 - When Snapchat does not answer, the call throws `ServerError` (`'snapchat_unavailable'`, 502): retry later.
 
+### 10g. YouTube LIVE watch in real time
+
+`vn.startYouTubeLiveWatch()` watches a YouTube live while it is on air: what the picture shows, scene by scene, with the text readable on screen. Name the live by `video_id`, `url` or `channel`, exactly one (the SDK throws before sending anything otherwise); a `channel` (`@handle`, channel URL or `UC...` ID) means the live it broadcasts now. The rest works as for [TikTok LIVE watch](#6e-tiktok-live-watch-in-real-time): the same options, sessions, scenes, event stream, polling and webhook.
+
+```ts
+const { session } = await vn.startYouTubeLiveWatch({ channel: '@newschannel', max_duration_minutes: 10 });
+console.log(session.room.title, session.room.url, session.room.author?.nickname); // the live video and its channel
+
+try {
+  for await (const event of vn.streamYouTubeLiveWatchEvents({ session_id: session.id, after: 0 })) {
+    if (event.event === 'scene') console.log(event.data.start.toFixed(1), event.data.description, event.data.on_screen_text);
+    else if (event.event === 'ended') console.log('over:', event.data.end_reason ?? event.data.error?.code);
+  }
+} finally {
+  await vn.stopYouTubeLiveWatch(session.id); // changes nothing when the session is already over
+}
+```
+
+- YouTube sends a live in pieces of a few seconds: a scene typically comes ten to twenty seconds after it was on air.
+- `session` is the same `LiveWatchSession`, with `platform` `'youtube'`; its `room` is the live video and its channel, as for [YouTube LIVE transcription](#10d-youtube-live-transcription-in-real-time).
+- `vn.getYouTubeLiveWatch(session.id, { after_seq })`, `vn.listYouTubeLiveWatches()` and `vn.stopYouTubeLiveWatch(session.id)` work like their TikTok counterparts. Each platform has its own calls: a TikTok session is not found by the YouTube ones (`NotFoundError`, `'session_not_found'`), and the other way round.
+- The webhook of a YouTube session receives `youtube_live_watch.scenes` and `youtube_live_watch.ended`, with `platform: 'youtube'` in `data`.
+- Errors at the start: those of [YouTube LIVE transcription](#10d-youtube-live-transcription-in-real-time). `ServerError` (`'live_unavailable'`, 502) means YouTube does not serve the live or its picture.
+
 ### 11. Organize files with namespaces
 
 ```ts
@@ -1197,7 +1256,7 @@ console.log(`Channels indexed: ${usage.channelsIndexed.used} / ${usage.channelsI
 console.log(`Period ends: ${usage.billingPeriod.end?.toISOString() ?? 'no subscription period'}`);
 ```
 
-`usage.usage` has one counter per meter: `standardRequest`, `residentialRequest`, `searchRequest`, `analysisRequest`, `sceneAnalysisHour`, `transcriptionHour`, `watchHour`, `liveTranscriptionHour` (hours of TikTok and YouTube LIVE transcribed in real time) and `frameAnalysis`. `frameAnalysis` (unit `'frames'`) counts the scenes charged in the former unit, before `watchHour`. `usagePeriod` and `billingPeriod` have `start` and `end` as `Date`s, or `undefined` when the account has no subscription period.
+`usage.usage` has one counter per meter: `standardRequest`, `residentialRequest`, `searchRequest`, `analysisRequest`, `sceneAnalysisHour`, `transcriptionHour`, `watchHour`, `liveTranscriptionHour` (hours of TikTok and YouTube LIVE transcribed in real time), `liveWatchHour` (hours of TikTok and YouTube LIVE watched in real time) and `frameAnalysis`. `frameAnalysis` (unit `'frames'`) counts the scenes charged in the former unit, before `watchHour`. `usagePeriod` and `billingPeriod` have `start` and `end` as `Date`s, or `undefined` when the account has no subscription period.
 
 ### Per-call usage
 
@@ -1229,7 +1288,7 @@ if (usage) {
 
 `credits_remaining_after` is the number of credits left on the account (monthly + purchased) after this request's charges. It is `undefined` on plans without a credit limit, where the API leaves it out.
 
-`service_type` is one of: `standard_request`, `residential_request`, `transcription_hour`, `live_transcription_hour`, `watch_hour`, `analysis_request`, `search_request`, `scene_analysis_hour`. `watch_hour` replaces `frame_analysis`, the former meter of the scenes. What each meter costs: see the [documentation](https://docs.vidnavigator.com/api-reference/usage-costs). LLM token counts (for `/extract/*` and `/youtube/search`) are nested inside the `analysis_request` charge — read them via the `analysis_tokens` accessor rather than expecting flat `total_tokens`. When a charge is waived, the entry carries `waived: true` + `credits_saved`, and the block carries a top-level `waived.credits_saved`.
+`service_type` is one of: `standard_request`, `residential_request`, `transcription_hour`, `live_transcription_hour`, `watch_hour`, `live_watch_hour`, `analysis_request`, `search_request`, `scene_analysis_hour`. `watch_hour` replaces `frame_analysis`, the former meter of the scenes. What each meter costs: see the [documentation](https://docs.vidnavigator.com/api-reference/usage-costs). LLM token counts (for `/extract/*` and `/youtube/search`) are nested inside the `analysis_request` charge — read them via the `analysis_tokens` accessor rather than expecting flat `total_tokens`. When a charge is waived, the entry carries `waived: true` + `credits_saved`, and the block carries a top-level `waived.credits_saved`.
 
 ---
 
@@ -1277,7 +1336,7 @@ Results: `transcribe` → same shape as `transcribeVideo()`; `watch` → `WatchR
 | `verifyWebhookSignature(rawBody, signatureHeader, secret, options?)` | Same check, returning `true` / `false` |
 | `WEBHOOK_HEADERS` | Header names: `signature`, `delivery`, `event`, `taskId` |
 
-`options`: `toleranceSeconds` (default `300`, `0` turns the check off). Event types: `transcribe.*`, `watch.*`, `extract_video.*`, `tweet_statement.*`, `tiktok_profile.*`, `tiktok_search.*`, `tiktok_live_search.*`, each with `.completed` or `.failed`. The webhook of a LIVE transcription session has two events of its own, `tiktok_live_transcribe.segments` and `tiktok_live_transcribe.ended`, typed `TikTokLiveTranscriptionWebhookEvent`: pass it as the type argument, `constructWebhookEvent<TikTokLiveTranscriptionWebhookEvent>(...)`. A YouTube session's are `youtube_live_transcribe.segments` and `youtube_live_transcribe.ended`, typed `YouTubeLiveTranscriptionWebhookEvent`; `LiveTranscriptionWebhookEvent` is either platform's.
+`options`: `toleranceSeconds` (default `300`, `0` turns the check off). Event types: `transcribe.*`, `watch.*`, `extract_video.*`, `tweet_statement.*`, `tiktok_profile.*`, `tiktok_search.*`, `tiktok_live_search.*`, each with `.completed` or `.failed`. The webhook of a LIVE transcription session has two events of its own, `tiktok_live_transcribe.segments` and `tiktok_live_transcribe.ended`, typed `TikTokLiveTranscriptionWebhookEvent`: pass it as the type argument, `constructWebhookEvent<TikTokLiveTranscriptionWebhookEvent>(...)`. A YouTube session's are `youtube_live_transcribe.segments` and `youtube_live_transcribe.ended`, typed `YouTubeLiveTranscriptionWebhookEvent`; `LiveTranscriptionWebhookEvent` is either platform's. The webhook of a LIVE watch session sends `tiktok_live_watch.scenes` and `tiktok_live_watch.ended`, or `youtube_live_watch.scenes` and `youtube_live_watch.ended`, typed `LiveWatchWebhookEvent`.
 
 ### TikTok
 
@@ -1298,6 +1357,11 @@ Results: `transcribe` → same shape as `transcribeVideo()`; `watch` → `WatchR
 | `getTikTokLiveTranscription(session_id, query?)` | A session and a page of its final sentences. Options: `after_seq`, `limit`. Returns `{ session, segments, partial, pagination }` |
 | `listTikTokLiveTranscriptions(query?)` | The TikTok sessions in progress, or all of them with `status: 'all'`. Returns `{ sessions }` |
 | `stopTikTokLiveTranscription(session_id)` | Stop a session. Returns `{ session }` |
+| `startTikTokLiveWatch(payload)` | Start watching a LIVE room in real time, by `room_id`, `username` or `url`. Options: `max_duration_minutes`, `webhook_url`. Returns `{ session, events_url, check_status_url }`; the running session when the room is already watched |
+| `streamTikTokLiveWatchEvents(options?)` | The events of your TikTok watch sessions as they happen, for `for await`: `started`, `scene`, `ended`. Options: `session_id`, `after`, `reconnect`, `signal` |
+| `getTikTokLiveWatch(session_id, query?)` | A session and a page of its scenes. Options: `after_seq`, `limit`. Returns `{ session, scenes, pagination }` |
+| `listTikTokLiveWatches(query?)` | The TikTok watch sessions in progress, or all of them with `status: 'all'`. Returns `{ sessions }` |
+| `stopTikTokLiveWatch(session_id)` | Stop a session. Returns `{ session }` |
 
 Completed profile tasks include `videos`; completed search tasks include `results`. Both include `pagination`, optional `stats`, and an optional short-lived `download_url` for retrieving the whole result as JSON. Failed tasks include `error` (`{ error, message, http_status }`). Datetime filters use `after_datetime` and `before_datetime`, each accepting either `YYYY-MM-DD` or full ISO datetime strings with timezone; TikTok `published_at` values are parsed into JavaScript `Date` objects, and numeric counters such as `views` and `likes` are normalized to integers.
 
@@ -1312,6 +1376,18 @@ Completed profile tasks include `videos`; completed search tasks include `result
 | `stopYouTubeLiveTranscription(session_id)` | Stop a session. Returns `{ session }` |
 
 See [YouTube LIVE transcription in real time](#10d-youtube-live-transcription-in-real-time).
+
+### YouTube LIVE watch
+
+| Method | Description |
+|--------|-------------|
+| `startYouTubeLiveWatch(payload)` | Start watching a YouTube live in real time, by `video_id`, `url` or `channel` (its live now), exactly one. Options: `max_duration_minutes`, `webhook_url`. Returns `{ session, events_url, check_status_url }`; the running session when the live is already watched |
+| `streamYouTubeLiveWatchEvents(options?)` | The events of your YouTube watch sessions as they happen, for `for await`: `started`, `scene`, `ended`. Options: `session_id`, `after`, `reconnect`, `signal` |
+| `getYouTubeLiveWatch(session_id, query?)` | A session and a page of its scenes. Options: `after_seq`, `limit`. Returns `{ session, scenes, pagination }` |
+| `listYouTubeLiveWatches(query?)` | The YouTube watch sessions in progress, or all of them with `status: 'all'`. Returns `{ sessions }` |
+| `stopYouTubeLiveWatch(session_id)` | Stop a session. Returns `{ session }` |
+
+See [YouTube LIVE watch in real time](#10g-youtube-live-watch-in-real-time).
 
 ### Files
 
@@ -1432,10 +1508,10 @@ try {
 | `StorageQuotaExceededError` | 402 | The storage of the plan is full (`storage_quota_exceeded`, on upload). A `PaymentRequiredError`, from 3.0.2 |
 | `RateLimitExceededError` | 429 | Too many requests (`rate_limit_exceeded`): see the [rate limits](https://docs.vidnavigator.com/api-reference/rate-limiting) |
 | `TooManyActiveJobsError` | 429 | A job could not start: too many of your jobs are already running (`too_many_active_jobs`). Extends `RateLimitExceededError` |
-| `TooManyActiveSessionsError` | 429 | A LIVE transcription could not start: your organization's limit of LIVEs transcribed at once, TikTok and YouTube together, is reached (`too_many_active_sessions`). Not a `RateLimitExceededError`: stop a session or wait for one to end |
-| `LiveEndedError` | 409 | A LIVE transcription could not start: the LIVE is not on air, or the YouTube video is not live now (`live_ended`) |
+| `TooManyActiveSessionsError` | 429 | A LIVE transcription or a LIVE watch could not start: your organization's limit of LIVEs transcribed, or watched, at once, TikTok and YouTube together, is reached (`too_many_active_sessions`). Not a `RateLimitExceededError`: stop a session or wait for one to end |
+| `LiveEndedError` | 409 | A LIVE transcription or a LIVE watch could not start: the LIVE is not on air, or the YouTube video is not live now (`live_ended`) |
 | `GeoRestrictedError` | 451 | Content unavailable in your region |
-| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a YouTube list or `getYouTubeLiveInfo` call (`youtube_unavailable`, 502), or did not serve a live or its sound (`live_unavailable`, 502), or Snapchat did not answer a Snapchat call (`snapchat_unavailable`, 502): retry later |
+| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a YouTube list or `getYouTubeLiveInfo` call (`youtube_unavailable`, 502), or did not serve a live, its sound or its picture (`live_unavailable`, 502), or Snapchat did not answer a Snapchat call (`snapchat_unavailable`, 502): retry later |
 | `SystemOverloadError` | 503 | Temporary overload (has `retry_after_seconds`) |
 | `TaskTimeoutError` | - | Waiting for a job took longer than `timeoutMs`. Has `task_id`; the job keeps running, so `resume(task_id)` it |
 | `WebhookSignatureError` | - | `constructWebhookEvent()` got a missing, invalid, or expired signature |
@@ -1485,7 +1561,18 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `YouTubeLiveTranscriptionSession` | A `LiveTranscriptionSession` on a YouTube live: `room.id` is the video ID, `room.url` its watch URL, `room.author` the channel (`unique_id` its ID, `nickname` its name) |
 | `LiveTranscriptSegment` | A final sentence of a LIVE transcription: `seq`, `start`, `end`, `text`, `language`, `speaker`, `timestamp` as a `Date`. The sentences of a YouTube session |
 | `TikTokLiveTranscriptSegment` | A `LiveTranscriptSegment` of a TikTok session |
+| `LiveWatchSession` | A real-time watch session on a LIVE, TikTok or YouTube: `id`, `platform` (`'tiktok'` or `'youtube'`), `status` / `isActive`, `end_reason`, `error`, `room`, `max_duration_minutes`, `duration_seconds`, `billed_seconds`, `scenes_count`, `stop_requested`, dates as `Date` |
+| `LiveScene` | What a LIVE shows between `start` and `end`: `seq`, `description`, `on_screen_text`, `timestamp` as a `Date` |
 | `TweetStatement` | Structured X/Twitter claim analysis, topics, entities, tone, intent, and source text; with `include_scenes`, `frames_analyzed` and `scenes_error` |
+
+## What's new in 5.3.0
+
+*2026-12-28*
+
+- **[TikTok](#6e-tiktok-live-watch-in-real-time) and [YouTube](#10g-youtube-live-watch-in-real-time) LIVE watch in real time:** `startTikTokLiveWatch()` and `startYouTubeLiveWatch()` start a session on a LIVE that is on air and write what its picture shows, scene by scene, with the text on screen. `stream...LiveWatchEvents()` delivers each scene as it is written; `get...`, `list...` and `stop...` manage the sessions. New types: `LiveWatchSession`, `LiveScene`, `LiveWatchEvent`, `LiveWatchWebhookEvent`.
+- **Webhooks:** the events `tiktok_live_watch.scenes`, `tiktok_live_watch.ended`, `youtube_live_watch.scenes` and `youtube_live_watch.ended`.
+- **`getUsage()`** reports `usage.liveWatchHour`.
+- `openapi.json` copied from the API.
 
 ## What's new in 5.2.0
 

@@ -90,6 +90,12 @@ try {
 } finally {
   await vn.stopYouTubeLiveTranscription(live.session.id);
 }
+
+// What a LIVE shows while it is on air, scene by scene, with the text on screen
+const watching = await vn.startTikTokLiveWatch({ username: 'tiktok', max_duration_minutes: 10 }); // or startYouTubeLiveWatch
+for await (const event of vn.streamTikTokLiveWatchEvents({ session_id: watching.session.id, after: 0 })) {
+  if (event.event === 'scene') console.log(event.data.start, event.data.description, event.data.on_screen_text);
+}
 ```
 
 For full SDK documentation, see [`vidnavigator/README.md`](./vidnavigator/README.md). What each call costs and the limits that apply are in the [API documentation](https://docs.vidnavigator.com).

@@ -1,12 +1,13 @@
 import crypto from 'crypto';
-import { AsyncJobError, LiveTranscriptionWebhookEvent } from './models';
+import { AsyncJobError, LiveTranscriptionWebhookEvent, LiveWatchWebhookEvent } from './models';
 import { VidNavigatorError, WebhookSignatureError } from './errors';
 
 /**
  * Event types delivered to a `webhook_url` when an async job reaches a terminal state. A LIVE
  * transcription session has its own two, `tiktok_live_transcribe.segments` and
  * `tiktok_live_transcribe.ended` (`youtube_live_transcribe.*` for a YouTube live): see
- * {@link LiveTranscriptionWebhookEvent}.
+ * {@link LiveTranscriptionWebhookEvent}. So has a LIVE watch session, `tiktok_live_watch.scenes`,
+ * `tiktok_live_watch.ended` and `youtube_live_watch.*`: see {@link LiveWatchWebhookEvent}.
  */
 export type WebhookEventType =
   | 'transcribe.completed'
@@ -69,7 +70,7 @@ export const WEBHOOK_HEADERS = {
   event: 'x-vidnavigator-event',
   /** Delivery id, stable across retries — dedupe on this. */
   delivery: 'x-vidnavigator-delivery',
-  /** The job's `task_id`; the session id on a LIVE transcription event. */
+  /** The job's `task_id`; the session id on a LIVE transcription or LIVE watch event. */
   taskId: 'x-vidnavigator-task-id',
   /** `t=<unix_ts>,v1=<hmac_sha256 hex>` */
   signature: 'x-vidnavigator-signature',
@@ -151,16 +152,20 @@ export function verifyWebhookSignature(
   }
 }
 
-/** Every event a `webhook_url` can receive: the end of an async job, or a LIVE transcription event (TikTok or YouTube). */
-export type AnyWebhookEvent = WebhookEvent | LiveTranscriptionWebhookEvent;
+/**
+ * Every event a `webhook_url` can receive: the end of an async job, or an event of a LIVE
+ * transcription or a LIVE watch (TikTok or YouTube).
+ */
+export type AnyWebhookEvent = WebhookEvent | LiveTranscriptionWebhookEvent | LiveWatchWebhookEvent;
 
 /**
  * Verify a webhook delivery and parse its body into a {@link WebhookEvent}.
  * Throws {@link WebhookSignatureError} when the signature is invalid or stale.
  *
- * The `webhook_url` of a LIVE transcription session receives other events: name their type,
- * `constructWebhookEvent<TikTokLiveTranscriptionWebhookEvent>(...)`,
- * `constructWebhookEvent<YouTubeLiveTranscriptionWebhookEvent>(...)`, or
+ * The `webhook_url` of a LIVE transcription or LIVE watch session receives other events: name their
+ * type, `constructWebhookEvent<TikTokLiveTranscriptionWebhookEvent>(...)`,
+ * `constructWebhookEvent<YouTubeLiveTranscriptionWebhookEvent>(...)`,
+ * `constructWebhookEvent<LiveWatchWebhookEvent>(...)`, or
  * `constructWebhookEvent<AnyWebhookEvent>(...)` for a URL that receives several kinds, and tell
  * them apart with `event.type`.
  */

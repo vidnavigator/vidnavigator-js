@@ -7,6 +7,8 @@ export type UsageServiceType =
   | 'transcription_hour'
   // Hours of TikTok and YouTube LIVE transcribed in real time (quantity in hours).
   | 'live_transcription_hour'
+  // Hours of TikTok and YouTube LIVE watched in real time (quantity in hours).
+  | 'live_watch_hour'
   // Hours of video watched: `watch`, and `include_scenes` (quantity in hours).
   | 'watch_hour'
   // Frames analyzed: the former unit of `watch`, replaced by `watch_hour`.
@@ -243,6 +245,8 @@ export interface UsageDataJSON {
     watch_hour?: ActivityCountJSON;
     /** Hours of TikTok and YouTube LIVE transcribed in real time (`unit: 'hours'`). */
     live_transcription_hour?: ActivityCountJSON;
+    /** Hours of TikTok and YouTube LIVE watched in real time (`unit: 'hours'`). */
+    live_watch_hour?: ActivityCountJSON;
     /**
      * Frames analyzed (`unit: 'frames'`): the former unit of `watch`, replaced by `watch_hour`.
      * Past charges of the current period still carry it.
@@ -291,6 +295,8 @@ export class UsageData {
     watchHour?: ActivityCount;
     /** Hours of TikTok and YouTube LIVE transcribed in real time. */
     liveTranscriptionHour?: ActivityCount;
+    /** Hours of TikTok and YouTube LIVE watched in real time. */
+    liveWatchHour?: ActivityCount;
     /**
      * Frames analyzed: the former unit of `watch`, replaced by `watchHour`.
      * Past charges of the current period still carry it.
@@ -330,6 +336,7 @@ export class UsageData {
       liveTranscriptionHour: data.usage.live_transcription_hour
         ? ActivityCount.fromJSON(data.usage.live_transcription_hour)
         : undefined,
+      liveWatchHour: data.usage.live_watch_hour ? ActivityCount.fromJSON(data.usage.live_watch_hour) : undefined,
       frameAnalysis: data.usage.frame_analysis ? ActivityCount.fromJSON(data.usage.frame_analysis) : undefined,
     };
     this.channelsIndexed = CapacityMetric.fromJSON(data.channels_indexed);
