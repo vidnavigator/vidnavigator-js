@@ -125,6 +125,19 @@ import {
   snapchatVideosFromJSON,
   snapchatPlaceSnapFromJSON,
   snapchatStoryFromJSON,
+  FacebookSearchRequest,
+  FacebookSearchResult,
+  FacebookPostsRequest,
+  FacebookPostsResult,
+  FacebookPostRequest,
+  FacebookPostResult,
+  FacebookCommentsRequest,
+  FacebookCommentsResult,
+  FacebookPostJSON,
+  FacebookCommentJSON,
+  facebookPostFromJSON,
+  facebookPostsFromJSON,
+  facebookCommentFromJSON,
 } from './models';
 import { VidNavigatorError, PaymentRequiredError } from './errors';
 import { buildApiError } from './http';
@@ -139,7 +152,7 @@ export type { FetchLike, FetchLikeResponse, FetchLikeReader } from './sse';
 export type { TaskStatus, PollableTask, PollOptions, JobOperation, SubmitOptions, RunOptions, JobInfo } from './jobs';
 
 /** SDK version (keep in sync with package.json) */
-export const SDK_VERSION = '5.3.0';
+export const SDK_VERSION = '5.4.0';
 
 /**
  * A LIVE room, and the start of a LIVE transcription or watch (TikTok or YouTube), usually answer in 1-5 s,
@@ -154,6 +167,12 @@ const LIVE_ROOM_TIMEOUT_MS = 120_000;
  * to this for those calls only, and for the search with analysis, which lists first.
  */
 const YOUTUBE_LIST_TIMEOUT_MS = 60_000;
+
+/**
+ * A Facebook call answers in one request: a few seconds for one post, up to about a minute for 100
+ * posts. A shorter configured axios timeout is raised to this for those calls only.
+ */
+const FACEBOOK_TIMEOUT_MS = 120_000;
 
 //region --- Interfaces ---
 export interface SDKConfig {
@@ -783,11 +802,11 @@ function liveRoomBody<T extends { room_id?: string; username?: string; url?: str
 }
 
 /**
- * The body of a YouTube list call: the fields that were given, nothing else, so the API's
- * defaults apply to the others. A first page needs `first` (`query` or `channel`), a next page
- * the `cursor` of the previous one. Checked before anything is sent.
+ * The body of a YouTube or Facebook list call: the fields that were given, nothing else, so the
+ * API's defaults apply to the others. A first page needs `first` (`query`, `channel` or `url`), a
+ * next page the `cursor` of the previous one. Checked before anything is sent.
  */
-function youtubeListBody(payload: object | undefined, first: 'query' | 'channel'): Record<string, unknown> {
+function cursorListBody(payload: object | undefined, first: 'query' | 'channel' | 'url'): Record<string, unknown> {
   const given = Object.fromEntries(
     Object.entries(payload ?? {}).filter(([, value]) => value !== undefined && value !== null)
   );
@@ -807,7 +826,7 @@ function refusePurposeWithoutAnalyze(fields: Record<string, unknown>): void {
 }
 
 /**
- * The body of `searchYouTube`: the fields that were given, as {@link youtubeListBody} keeps them
+ * The body of `searchYouTube`: the fields that were given, as {@link cursorListBody} keeps them
  * (`query` or `cursor` needed), with `analyze` always sent, last, as `true` or `false`: an API
  * that predates `analyze: false` as the default would otherwise analyse. `analyze` left out (or
  * `null`) is `false`; a value that is not a boolean, or `purpose` without `analyze: true`, throws
@@ -820,7 +839,7 @@ function youtubeSearchBody(payload: object | undefined): { body: Record<string, 
   }
   const flag = analyze === true;
   if (!flag) refusePurposeWithoutAnalyze(rest);
-  return { body: { ...youtubeListBody(rest, 'query'), analyze: flag }, analyze: flag };
+  return { body: { ...cursorListBody(rest, 'query'), analyze: flag }, analyze: flag };
 }
 
 function requireSessionId(session_id: string): string {
@@ -2214,7 +2233,7 @@ export class VidNavigatorClient {
    */
   async listYouTubeSearch(payload: ListYouTubeSearchPayload): Promise<ListYouTubeSearchResult> {
     refusePurposeWithoutAnalyze((payload ?? {}) as Record<string, unknown>);
-    const body = { ...youtubeListBody(payload, 'query'), analyze: false };
+    const body = { ...cursorListBody(payload, 'query'), analyze: false };
     return this.listYouTubeResults('/youtube/search', body);
   }
 
@@ -2235,7 +2254,7 @@ export class VidNavigatorClient {
    * (HTTP 502) means YouTube did not answer: retry later.
    */
   async listYouTubeLive(payload: ListYouTubeLivePayload): Promise<ListYouTubeSearchResult> {
-    return this.listYouTubeResults('/youtube/live/search', youtubeListBody(payload, 'query'));
+    return this.listYouTubeResults('/youtube/live/search', cursorListBody(payload, 'query'));
   }
 
   /** Posts a YouTube search body and parses the answer shared by `listYouTubeSearch` and `listYouTubeLive`. */
@@ -2283,7 +2302,7 @@ export class VidNavigatorClient {
         total_found: number;
         next_cursor?: string | null;
       }>
-    >('POST', '/youtube/channel', youtubeListBody(payload, 'channel'), undefined, undefined, YOUTUBE_LIST_TIMEOUT_MS);
+    >('POST', '/youtube/channel', cursorListBody(payload, 'channel'), undefined, undefined, YOUTUBE_LIST_TIMEOUT_MS);
 
     return {
       channel: YouTubeChannel.fromJSON(response.data.channel),
@@ -2333,12 +2352,13 @@ export class VidNavigatorClient {
 
   // --- Snapchat, without AI: every call answers at once ---
 
-  /** Posts one Snapchat body and returns the `data` of the answer with its `usage`, when asked. */
-  private async snapchatCall<D extends object>(
+  /** Posts one Snapchat or Facebook body and returns the `data` of the answer with its `usage`, when asked. */
+  private async postForData<D extends object>(
     path: string,
-    payload: object
+    payload: object,
+    minTimeoutMs?: number
   ): Promise<{ data: D; usage?: UsageBlock }> {
-    const response = await this.request<ApiSuccessResponse<D>>('POST', path, payload);
+    const response = await this.request<ApiSuccessResponse<D>>('POST', path, payload, undefined, undefined, minTimeoutMs);
     return { data: response.data, usage: response.usage ? UsageBlock.fromJSON(response.usage) : undefined };
   }
 
@@ -2353,7 +2373,7 @@ export class VidNavigatorClient {
    * `snapchat_unavailable` (HTTP 502) when Snapchat did not answer: retry later.
    */
   async searchSnapchat(payload: SnapchatSearchRequest): Promise<SnapchatSearchResult> {
-    const { data, usage } = await this.snapchatCall<{
+    const { data, usage } = await this.postForData<{
       query: string;
       country: string;
       videos?: SnapchatVideoJSON[];
@@ -2384,7 +2404,7 @@ export class VidNavigatorClient {
    * videos. `ServerError` with `error_code` `snapchat_unavailable` (HTTP 502): retry later.
    */
   async getSnapchatHashtagVideos(payload: SnapchatHashtagRequest): Promise<SnapchatHashtagResult> {
-    const { data, usage } = await this.snapchatCall<{
+    const { data, usage } = await this.postForData<{
       hashtag: string;
       videos?: SnapchatVideoJSON[];
       related_topics?: string[];
@@ -2409,7 +2429,7 @@ export class VidNavigatorClient {
    * `ServerError` with `error_code` `snapchat_unavailable` (HTTP 502): retry later.
    */
   async getSnapchatTopicVideos(payload: SnapchatTopicRequest): Promise<SnapchatTopicResult> {
-    const { data, usage } = await this.snapchatCall<{
+    const { data, usage } = await this.postForData<{
       topic: string;
       videos?: SnapchatVideoJSON[];
       related_topics?: string[];
@@ -2436,7 +2456,7 @@ export class VidNavigatorClient {
    * `snapchat_unavailable` (HTTP 502): retry later.
    */
   async getSnapchatTrendingVideos(payload: SnapchatTrendingRequest = {}): Promise<SnapchatTrendingResult> {
-    const { data, usage } = await this.snapchatCall<{
+    const { data, usage } = await this.postForData<{
       country: string;
       videos?: SnapchatVideoJSON[];
       total_found?: number;
@@ -2464,7 +2484,7 @@ export class VidNavigatorClient {
    * `ServerError` with `error_code` `snapchat_unavailable` (HTTP 502): retry later.
    */
   async getSnapchatPlaceSnaps(payload: SnapchatPlaceRequest): Promise<SnapchatPlaceResult> {
-    const { data, usage } = await this.snapchatCall<{
+    const { data, usage } = await this.postForData<{
       place: SnapchatPlace;
       snaps?: SnapchatPlaceSnapJSON[];
       other_places?: SnapchatPlace[];
@@ -2490,7 +2510,7 @@ export class VidNavigatorClient {
    * `ServerError` with `error_code` `snapchat_unavailable` (HTTP 502): retry later.
    */
   async getSnapchatProfile(payload: SnapchatProfileRequest): Promise<SnapchatProfileResultData> {
-    const { data, usage } = await this.snapchatCall<{
+    const { data, usage } = await this.postForData<{
       profile: SnapchatProfile;
       spotlights?: SnapchatVideoJSON[];
       story?: SnapchatStoryJSON | null;
@@ -2516,8 +2536,145 @@ export class VidNavigatorClient {
    * `error_code` `snapchat_unavailable` (HTTP 502): retry later.
    */
   async getSnapchatVideo(payload: SnapchatVideoRequest): Promise<SnapchatVideoResult> {
-    const { data, usage } = await this.snapchatCall<{ video: SnapchatVideoJSON }>('/snapchat/video', payload);
+    const { data, usage } = await this.postForData<{ video: SnapchatVideoJSON }>('/snapchat/video', payload);
     const result: SnapchatVideoResult = { video: snapchatVideoFromJSON(data.video) };
+    if (usage) result.usage = usage;
+    return result;
+  }
+
+  // --- Facebook, without AI: every call answers at once ---
+
+  /**
+   * Search Facebook's public posts by keyword, without AI: the text, author, date, counts, photos,
+   * videos and links of each post. Up to 100 posts per call (`max_results`, default 10).
+   *
+   * `sort: 'latest'` (default) gives the newest posts first. For days in the past, `'top'`,
+   * Facebook's own order, often finds more. Facebook widens a search with near words, more so with
+   * `'latest'`: `match: 'all_words'` keeps only the posts that hold every word of `query`, so fewer
+   * posts, sometimes none. `country` is whose Facebook results you get (default `FR`);
+   * `location_id` puts the posts tagged at a Facebook place first. `after_datetime` and
+   * `before_datetime` keep the posts of a period.
+   *
+   * `next_cursor` gets the next posts: send it back as `cursor`, alone or with `max_results` and
+   * `include_usage` (the rest travels in it). It is `null` at the end; an answer can hold fewer
+   * posts than `max_results`, or none, while it is set.
+   *
+   * Needs `query` or `cursor`: without one it throws `VidNavigatorError` before anything is sent.
+   * Throws `BadRequestError` for an invalid parameter (`error_code` `invalid_parameter`) or a cursor
+   * from another call or altered (`invalid_cursor`); `ServerError` with `error_code`
+   * `facebook_unavailable` (HTTP 502) when Facebook did not answer: retry in a moment.
+   */
+  async searchFacebook(payload: FacebookSearchRequest): Promise<FacebookSearchResult> {
+    const { data, usage } = await this.postForData<{
+      query: string;
+      sort: FacebookSearchResult['sort'];
+      match: FacebookSearchResult['match'];
+      country: string;
+      posts?: FacebookPostJSON[];
+      total_found?: number;
+      next_cursor?: string | null;
+    }>('/facebook/search', cursorListBody(payload, 'query'), FACEBOOK_TIMEOUT_MS);
+    const result: FacebookSearchResult = {
+      query: data.query,
+      sort: data.sort,
+      match: data.match,
+      country: data.country,
+      posts: facebookPostsFromJSON(data.posts),
+      total_found: data.total_found ?? 0,
+      next_cursor: data.next_cursor ?? null,
+    };
+    if (usage) result.usage = usage;
+    return result;
+  }
+
+  /**
+   * The posts of a Facebook page, public profile or public group, newest first, without AI, and
+   * where they come from in `source`. Up to 100 posts per call (`max_results`, default 10). `url`
+   * takes the address; for a page, its username (`example.page`) or its numeric ID works too.
+   * `after_datetime` and `before_datetime` keep the posts of a period.
+   *
+   * `next_cursor` gets the next posts: send it back as `cursor`, alone or with `max_results` and
+   * `include_usage` (the rest travels in it). It is `null` at the end; an answer can hold fewer
+   * posts than `max_results`, or none, while it is set: the posts of a group between two past dates
+   * come after all its newer ones.
+   *
+   * Needs `url` or `cursor`: without one it throws `VidNavigatorError` before anything is sent.
+   * Throws `NotFoundError` when there is no public page, profile or group at this address
+   * (`error_code` `source_not_found`) or when its posts are not public (`source_not_public`);
+   * `BadRequestError` when `url` is not the address of one (`invalid_url`), for an invalid parameter
+   * (`invalid_parameter`) or a cursor from another call or altered (`invalid_cursor`);
+   * `ServerError` with `error_code` `facebook_unavailable` (HTTP 502): retry in a moment.
+   */
+  async listFacebookPosts(payload: FacebookPostsRequest): Promise<FacebookPostsResult> {
+    const { data, usage } = await this.postForData<{
+      source: FacebookPostsResult['source'];
+      posts?: FacebookPostJSON[];
+      total_found?: number;
+      next_cursor?: string | null;
+    }>('/facebook/posts', cursorListBody(payload, 'url'), FACEBOOK_TIMEOUT_MS);
+    const result: FacebookPostsResult = {
+      source: data.source,
+      posts: facebookPostsFromJSON(data.posts),
+      total_found: data.total_found ?? 0,
+      next_cursor: data.next_cursor ?? null,
+    };
+    if (usage) result.usage = usage;
+    return result;
+  }
+
+  /**
+   * One public Facebook post, with its counts at the time of the call, without AI. `url` takes the
+   * address of a post, a photo, a video, a reel or a group post, or a share link that leads to one
+   * (`fb.watch`, `facebook.com/share/...`). For its comments, use
+   * {@link VidNavigatorClient.listFacebookComments}.
+   *
+   * Throws `NotFoundError` (`error_code` `post_not_found`) when there is no public post at this
+   * address, `BadRequestError` (`invalid_url`) when `url` is not the address of a post;
+   * `ServerError` with `error_code` `facebook_unavailable` (HTTP 502): retry in a moment.
+   */
+  async getFacebookPost(payload: FacebookPostRequest): Promise<FacebookPostResult> {
+    const { data, usage } = await this.postForData<{ post: FacebookPostJSON }>('/facebook/post', payload, FACEBOOK_TIMEOUT_MS);
+    const result: FacebookPostResult = { post: facebookPostFromJSON(data.post) };
+    if (usage) result.usage = usage;
+    return result;
+  }
+
+  /**
+   * The comments of a public Facebook post, each followed by its replies, without AI. Up to 200 per
+   * call (`max_results`, default 30), replies included; `include_replies: false` leaves the replies
+   * out. `url` takes the same addresses as {@link VidNavigatorClient.getFacebookPost}.
+   * `sort: 'top'` (default) is Facebook's own order, `'latest'` newest first.
+   *
+   * The list is flat: `depth` is 0 for a comment and 1 or more for a reply, whose `parent_id` is the
+   * ID of what it answers. Facebook counts comments it does not show to everyone: a whole list can
+   * hold fewer comments than `post.comments_count`.
+   *
+   * `next_cursor` gets the next comments: send it back as `cursor`, alone or with `max_results` and
+   * `include_usage` (the rest travels in it). It is `null` at the end; an answer can hold fewer
+   * comments than `max_results`, or none, while it is set.
+   *
+   * Needs `url` or `cursor`: without one it throws `VidNavigatorError` before anything is sent.
+   * Throws `NotFoundError` (`error_code` `post_not_found`) when there is no public post at this
+   * address; `BadRequestError` when `url` is not the address of a post (`invalid_url`), for an
+   * invalid parameter (`invalid_parameter`) or a cursor from another call or altered
+   * (`invalid_cursor`); `ServerError` with `error_code` `facebook_unavailable` (HTTP 502): retry in
+   * a moment.
+   */
+  async listFacebookComments(payload: FacebookCommentsRequest): Promise<FacebookCommentsResult> {
+    const { data, usage } = await this.postForData<{
+      post: FacebookCommentsResult['post'];
+      sort: FacebookCommentsResult['sort'];
+      comments?: FacebookCommentJSON[];
+      total_found?: number;
+      next_cursor?: string | null;
+    }>('/facebook/comments', cursorListBody(payload, 'url'), FACEBOOK_TIMEOUT_MS);
+    const result: FacebookCommentsResult = {
+      post: data.post,
+      sort: data.sort,
+      comments: (data.comments ?? []).map(facebookCommentFromJSON),
+      total_found: data.total_found ?? 0,
+      next_cursor: data.next_cursor ?? null,
+    };
     if (usage) result.usage = usage;
     return result;
   }
