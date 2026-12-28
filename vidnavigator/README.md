@@ -13,7 +13,7 @@ The official JavaScript/TypeScript SDK for the [VidNavigator Developer API](http
 - **Any video length** — transcription, extraction, and tweet analysis run as background jobs, so there is no duration limit. Get the result with one `await`, or submit many jobs and collect them as they finish.
 - **Watch a video** — what it shows, scene by scene, with the text readable on screen, next to its transcript, in one result.
 - **Scenes in extraction and tweet analysis** — with `include_scenes`, an extraction reads what the video shows as well as what it says, for online videos and for uploaded files, and a tweet analysis reads what the post's videos show.
-- **Async TikTok profile scraping, keyword search and LIVE search** — collect public TikTok videos, or LIVE rooms with their stream URLs, in the background, then read results via cursor pagination or a signed `download_url`, optionally notified by webhook.
+- **TikTok profile videos, keyword search and LIVE search (async)** — collect public TikTok videos, or LIVE rooms with their stream URLs, in the background, then read results via cursor pagination or a signed `download_url`, optionally notified by webhook.
 - **TikTok LIVE room** — check one room or streamer right away, with its latest comments, pinned comment and top viewers.
 - **YouTube live info** — check one YouTube live or channel right away: live, scheduled or ended, its viewers and likes, and the latest messages of its chat.
 - **Snapchat, without AI** — search Snapchat by keyword and country, read a hashtag's or a topic's Spotlight videos, a country's trending feed, the latest snaps at a place, a public profile with its story and highlights, or one Spotlight video.
@@ -264,7 +264,7 @@ Errors worth handling: `NotFoundError` with `error_code` `'frames_not_available'
 
 ### 3. Background jobs: one call, or many at once
 
-Transcription, watch, structured extraction, tweet analysis, and TikTok scraping run as background jobs on VidNavigator. The SDK always uses the async API endpoints, so **video length is never a problem**. You never deal with the request-response limits of long transcriptions.
+Transcription, watch, structured extraction, tweet analysis, and the TikTok lists run as background jobs on VidNavigator. The SDK always uses the async API endpoints, so **video length is never a problem**. You never deal with the request-response limits of long transcriptions.
 
 Each of these operations comes in two shapes:
 
@@ -274,7 +274,7 @@ Each of these operations comes in two shapes:
 | Watch (scenes and transcript) | `await vn.watch(url)` | `await vn.watch.submit(url)` |
 | Structured extraction | `await vn.extractVideo({ video_url, schema })` | `await vn.extractVideo.submit({ ... })` |
 | Tweet claim analysis | `await vn.tweetStatement(tweetId)` | `await vn.tweetStatement.submit(tweetId)` |
-| TikTok profile scrape | `await vn.tiktokProfile(profileUrl)` | `await vn.tiktokProfile.submit(profileUrl)` |
+| TikTok profile videos | `await vn.tiktokProfile(profileUrl)` | `await vn.tiktokProfile.submit(profileUrl)` |
 | TikTok keyword search | `await vn.tiktokSearch(query)` | `await vn.tiktokSearch.submit(query)` |
 | TikTok LIVE search | `await vn.tiktokLiveSearch(query)` | `await vn.tiktokLiveSearch.submit(query)` |
 
@@ -473,15 +473,15 @@ app.post('/hooks/vidnavigator', express.raw({ type: 'application/json' }), async
 });
 ```
 
-- `event.data.result` holds the raw result for transcription, watch, extraction, and tweet events, unless it was over 256 KB (`result_truncated: true`). For TikTok events it is only a summary, `{ stats, download_url_available }`, since a scrape can hold thousands of videos. In every case, `resume(task_id).result()` gets the full parsed result.
+- `event.data.result` holds the raw result for transcription, watch, extraction, and tweet events, unless it was over 256 KB (`result_truncated: true`). For TikTok events it is only a summary, `{ stats, download_url_available }`, since a profile can hold thousands of videos. In every case, `resume(task_id).result()` gets the full parsed result.
 - `verifyWebhookSignature(rawBody, signatureHeader, secret)` returns `true` or `false` instead of throwing.
 - Deliveries older than 5 minutes are rejected by default. Change this with `{ toleranceSeconds }`; `0` turns the check off.
 - Failed deliveries (5xx, 429, network errors) are retried 5 times over about 13 minutes. Other 4xx responses are not retried.
 - To see a job's delivery status, check it: `(await job.refresh()).webhook` → `{ status: 'pending' | 'delivered' | 'failed', attempts, response_status, last_error, delivered_at }`.
 
-### 5. TikTok profile scraping (async)
+### 5. TikTok profile videos (async)
 
-`vn.tiktokProfile()` scrapes a public profile in the background and returns the finished task with **every** matching video (the SDK fetches all result pages for you):
+`vn.tiktokProfile()` reads a public profile in the background and returns the finished task with **every** matching video (the SDK fetches all result pages for you):
 
 ```ts
 const task = await vn.tiktokProfile({
@@ -1230,7 +1230,7 @@ Four calls read public Facebook posts and comments in one request, no job and no
 // Search public posts by keyword, newest first
 const found = await vn.searchFacebook({ query: 'example words', max_results: 20 });
 for (const post of found.posts) {
-  console.log(post.published_at, post.author?.name, post.text, post.reactions_count, post.url);
+  console.log(post.published_at, post.author?.name, post.text, post.likes, post.url);
 }
 
 // The posts of a page over a period, page by page
@@ -1249,7 +1249,7 @@ console.log(page.source.type, page.source.name, posts.length);
 
 // One post, with its counts at the time of the call
 const { post } = await vn.getFacebookPost({ url: 'https://www.facebook.com/example.page/posts/123456789012345' });
-console.log(post.text, post.reactions, post.comments_count, post.shares_count);
+console.log(post.text, post.views, post.likes, post.comments, post.shares, post.reactions);
 
 // The comments of a post, each followed by its replies
 const thread = await vn.listFacebookComments({
@@ -1272,11 +1272,11 @@ if (video?.url) {
 - `searchFacebook({ query, sort?, match?, max_results?, after_datetime?, before_datetime?, country?, location_id?, cursor? })` returns `{ query, sort, match, country, posts, total_found, next_cursor }`, 1 to 100 posts per call (default 10). `sort: 'latest'` (default) gives the newest posts first; `'top'`, Facebook's own order, is better for days in the past. Facebook widens a search with near words, more so with `'latest'`: `match: 'all_words'` keeps only the posts that hold every word of the query (in their text, the post they share or the title of their link; upper case and accents do not count), so fewer posts, sometimes none. `country` is whose Facebook results you get (ISO 3166-1 alpha-2, lowercase or uppercase, default `FR`). `location_id` is the numeric ID of a Facebook place, as a string: the posts tagged there come first.
 - `listFacebookPosts({ url, max_results?, after_datetime?, before_datetime?, cursor? })` returns `{ source, posts, total_found, next_cursor }`, newest first, 1 to 100 posts per call (default 10). `url` is the address of a page, a public profile or a public group; a username (`example.page`) or a numeric ID works for a page. `source` has `type` (`'page'`, also for a profile, or `'group'`), `id`, `name` and `url`. Nothing public at this address: `NotFoundError` (`'source_not_found'`); its posts are not public: `NotFoundError` (`'source_not_public'`).
 - `getFacebookPost({ url })` returns `{ post }` for a post, a photo, a video, a reel, a group post or a share link that leads to one (`fb.watch`, `facebook.com/share/...`). No public post at this address: `NotFoundError` (`'post_not_found'`).
-- `listFacebookComments({ url, sort?, include_replies?, max_results?, cursor? })` returns `{ post, sort, comments, total_found, next_cursor }`, 1 to 200 comments per call (default 30), replies included. `sort` is `'top'` (default, Facebook's own order) or `'latest'`. The list is flat: `depth` is 0 for a comment and 1 or more for a reply, whose `parent_id` is the `id` of what it answers; `include_replies: false` leaves the replies out. Facebook counts comments it does not show to everyone, so a whole list can be shorter than `post.comments_count`.
+- `listFacebookComments({ url, sort?, include_replies?, max_results?, cursor? })` returns `{ post, sort, comments, total_found, next_cursor }`, 1 to 200 comments per call (default 30), replies included. `sort` is `'top'` (default, Facebook's own order) or `'latest'`. The list is flat: `depth` is 0 for a comment and 1 or more for a reply, whose `parent_id` is the `id` of what it answers; `include_replies: false` leaves the replies out. Facebook counts comments it does not show to everyone, so a whole list can be shorter than `post.comments`.
 - **Duration:** a call for 100 posts can take about a minute. A shorter `axiosConfig.timeout` is raised to 2 minutes for these calls, never lowered.
 - **Dates:** `after_datetime` and `before_datetime` take `YYYY-MM-DD` or an ISO datetime with timezone. A day alone in `before_datetime` is included whole.
 - **Next page:** send `next_cursor` back as `cursor`. What you asked travels in it: only `max_results` and `include_usage` are read beside it. An answer can hold fewer results than `max_results`, even none, and still have a `next_cursor`; `null` is the end. A list without its `query` or `url` and without `cursor` throws before anything is sent.
-- A `FacebookPost` has `id`, `url`, `text`, `published_at` as a `Date`, `author`, `group`, `reactions_count`, `reactions` (by type), `comments_count`, `shares_count`, `views_count`, `attachments` and `shared_post`. A `FacebookComment` has `id`, `url`, `text`, `published_at`, `language`, `author`, `reactions_count`, `reactions`, `replies_count`, `depth`, `parent_id` and `attachments`. A field Facebook does not give is `null`; `text`, `reactions` and `attachments` are always there. For a person, `author.id` can start with `pfbid` instead of being a number.
+- A `FacebookPost` has `id`, `url`, `text`, `published_at` as a `Date`, `author`, `group`, `views` (for a video), `likes` (the reactions of all types, the number Facebook shows), `comments`, `shares`, `reactions` (by type), `attachments` and `shared_post`. A `FacebookComment` has `id`, `url`, `text`, `published_at`, `language`, `author`, `likes`, `reactions`, `replies` (their number), `depth`, `parent_id` and `attachments`. A field Facebook does not give is `null`; `text`, `reactions` and `attachments` are always there. For a person, `author.id` can start with `pfbid` instead of being a number.
 - An attachment is a `'photo'`, a `'video'` or a `'link'`. The address of a video (`url`, or the post's own `url`) works with `getTranscript()`, `transcribe()`, `watch()` and `extractVideo()`. `image_url`, `video_url` and `author.avatar_url` stop working after a while: use them soon after the call.
 - Other errors: `BadRequestError` (`'invalid_url'`, `'invalid_cursor'`, `'invalid_parameter'`, `'missing_parameter'`); `ServerError` (`'facebook_unavailable'`, 502) when Facebook does not answer: retry in a moment.
 - Billing of `searchFacebook` and `listFacebookPosts`: 1 `residential_request` per 10 posts returned, at least 1 per call. A call that reads a lot and finds little (narrow dates, `match: 'all_words'`) costs at least 1 per 3 pages of results read for a search, and per 5 for a page or a group.
@@ -1404,10 +1404,10 @@ Results: `transcribe` → same shape as `transcribeVideo()`; `watch` → `WatchR
 
 | Method | Description |
 |--------|-------------|
-| `tiktokProfile(urlOrInput, options?)` | Scrape a public profile and return the completed task with every video. See [Background jobs](#background-jobs) |
+| `tiktokProfile(urlOrInput, options?)` | List the videos of a public profile: the completed task with every video. See [Background jobs](#background-jobs) |
 | `tiktokSearch(queryOrInput, options?)` | Keyword search returning the completed task with every result |
 | `tiktokLiveSearch(queryOrInput, options?)` | LIVE search returning the completed task with every room and its stream URLs |
-| `submitTikTokProfileScrape(payload)` | Lower-level: start a public TikTok profile scrape. Returns a `task_id` immediately. Options: `max_posts`, `after_datetime`, `before_datetime`, `min_likes`, `max_likes`, `webhook_url` |
+| `submitTikTokProfileScrape(payload)` | Lower-level: start the list of a public TikTok profile's videos. Returns a `task_id` immediately. Options: `max_posts`, `after_datetime`, `before_datetime`, `min_likes`, `max_likes`, `webhook_url` |
 | `getTikTokProfileScrape(task_id, query?)` | Poll task status and retrieve a page of videos. Options: `cursor`, `limit`, `include_usage` |
 | `submitTikTokSearch(payload)` | Start an async TikTok keyword search. Returns a `task_id` immediately. Options: `max_results`, `parallel_search_slices`, `sort_by`, `published_within`, `after_datetime`, `before_datetime`, `min_likes`, `max_likes`, `min_views`, `max_views`, `country`, `webhook_url` |
 | `getTikTokSearch(task_id, query?)` | Poll search status and retrieve a page of results. Options: `cursor`, `limit`, `include_usage` |
@@ -1602,8 +1602,8 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `YouTubeLiveComment` | A message of a live's chat, from `getYouTubeLiveInfo` with `include_comments`: `id`, `author`, `author_channel_id`, `text`, `created_at` as a `Date`, `type` (`'text'`, `'super_chat'`, `'super_sticker'`, `'membership'`), `amount`, `badges` |
 | `SnapchatVideo` | A Spotlight video, from the Snapchat calls: `id`, `url`, `title`, `description`, `caption`, `thumbnail`, `video_url`, `duration`, `published_at` as a `Date`, `views`, `likes`, `comments`, `shares`, `creator`, `creator_name`, `creator_url`, `hashtags`, `keywords`, `blocked_countries`, `transcript_url`, `width`, `height`. Fields Snapchat does not give are absent |
 | `SnapchatProfile`, `SnapchatProfileResult`, `SnapchatPlace`, `SnapchatPlaceSnap`, `SnapchatStory`, `SnapchatSnap` | The profile, the profile found by a search, the place, a snap at a place, a story or highlight and one of its snaps, as described in [Snapchat](#10f-snapchat-search-hashtags-topics-trending-places-profiles-one-video-sync) |
-| `FacebookPost` | A public Facebook post, from the Facebook calls: `id`, `url`, `text`, `published_at` as a `Date`, `author`, `group`, `reactions_count`, `reactions`, `comments_count`, `shares_count`, `views_count`, `attachments`, `shared_post`. Fields Facebook does not give are `null` |
-| `FacebookComment` | A comment or a reply, from `listFacebookComments`: `id`, `url`, `text`, `published_at` as a `Date`, `language`, `author`, `reactions_count`, `reactions`, `replies_count`, `depth`, `parent_id`, `attachments`. Fields Facebook does not give are `null` |
+| `FacebookPost` | A public Facebook post, from the Facebook calls: `id`, `url`, `text`, `published_at` as a `Date`, `author`, `group`, `views`, `likes`, `comments`, `shares`, `reactions`, `attachments`, `shared_post`. Fields Facebook does not give are `null` |
+| `FacebookComment` | A comment or a reply, from `listFacebookComments`: `id`, `url`, `text`, `published_at` as a `Date`, `language`, `author`, `likes`, `reactions`, `replies`, `depth`, `parent_id`, `attachments`. Fields Facebook does not give are `null` |
 | `FacebookAuthor`, `FacebookReactions`, `FacebookAttachment`, `FacebookSharedPost`, `FacebookGroup`, `FacebookSource` | Who wrote a post or a comment, its reactions by type, a photo, video or link, the post it shares, its group, and the page, profile or group of a list, as described in [Facebook](#10h-facebook-search-posts-of-a-page-or-group-one-post-comments-sync) |
 | `FileSearchResult` | Extends `FileInfo` with `relevance_score`, `query_answer`, timestamps, signed URL |
 | `UsageData` | Account-level usage from `getUsage()`: credits info, per-service activity counts, storage metrics, subscription details |
@@ -1615,9 +1615,9 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `AsyncJob<T>` | Task snapshot of a transcription, watch, extraction, or tweet job (from `job.refresh()` / `job.wait()`): `task_status`, `result`, `error`, `webhook`, `request`, timestamps |
 | `WatchResult` | A watched video, from `watch()`: `video_info`, `transcript` (left out with `include_transcript: false`), `transcript_error`, `speakers_error`, `scenes`, `frames_analyzed`, `usage` |
 | `VideoScene` | What a video or an uploaded file shows between `start` and `end` (seconds): `description`, `on_screen_text`. Returned by `watch()` and by `getFile()` |
-| `TikTokProfileScrapeSubmission` | Async scrape submission: `task_id`, status, profile URL, expiry, `webhook_url` |
-| `TikTokProfileTask` | TikTok profile scrape task with status, profile metadata, videos, pagination, `download_url`, `error`, `webhook` |
-| `TikTokVideo` | Public TikTok video metadata returned by profile scraping, including `published_at` as a `Date` and integer counters |
+| `TikTokProfileScrapeSubmission` | Submitted TikTok profile task: `task_id`, status, profile URL, expiry, `webhook_url` |
+| `TikTokProfileTask` | TikTok profile task with status, profile metadata, videos, pagination, `download_url`, `error`, `webhook` |
+| `TikTokVideo` | Public TikTok video metadata, from a profile, including `published_at` as a `Date` and integer counters |
 | `TikTokSearchSubmission` | Async TikTok keyword search submission: `task_id`, query, slice count, expiry, `webhook_url` |
 | `TikTokSearchTask` | TikTok keyword search task with status, results, pagination, `download_url`, `error`, `webhook`; `stats` shows the `sort_by` / `published_within` the search ran with |
 | `TikTokSearchResult` | Normalized TikTok keyword result, including `published_at` as a `Date` and integer counters |
@@ -1633,6 +1633,13 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `LiveWatchSession` | A real-time watch session on a LIVE, TikTok or YouTube: `id`, `platform` (`'tiktok'` or `'youtube'`), `status` / `isActive`, `end_reason`, `error`, `room`, `max_duration_minutes`, `duration_seconds`, `billed_seconds`, `scenes_count`, `stop_requested`, dates as `Date` |
 | `LiveScene` | What a LIVE shows between `start` and `end`: `seq`, `description`, `on_screen_text`, `timestamp` as a `Date` |
 | `TweetStatement` | Structured X/Twitter claim analysis, topics, entities, tone, intent, and source text; with `include_scenes`, `frames_analyzed` and `scenes_error` |
+
+## What's new in 5.4.1
+
+*2026-12-28*
+
+- **[Facebook](#10h-facebook-search-posts-of-a-page-or-group-one-post-comments-sync) counts have the names used everywhere else:** `views`, `likes`, `comments` and `shares` on a post, `likes` and `replies` on a comment. In 5.4.0 they were `views_count`, `reactions_count`, `comments_count`, `shares_count` and `replies_count`, which the API no longer sends. `likes` is the number of reactions of all types; `reactions` still gives each type.
+- `openapi.json` copied from the API.
 
 ## What's new in 5.4.0
 

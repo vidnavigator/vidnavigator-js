@@ -48,7 +48,7 @@ export interface WebhookEvent {
     /**
      * Raw (unparsed) result of the completed job. For transcription, watch, extraction and tweet
      * jobs it is the same data the job's `result()` parses. For TikTok tasks it is a summary only,
-     * {@link TikTokWebhookResult} (a scrape can hold thousands of videos); fetch the videos with
+     * {@link TikTokWebhookResult} (a profile can hold thousands of videos); fetch the videos with
      * `vn.tiktokProfile.resume(task_id).result()`. Omitted when `result_truncated` is true.
      */
     result?: Record<string, unknown> | TikTokWebhookResult | null;

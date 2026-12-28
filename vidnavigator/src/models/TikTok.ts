@@ -26,7 +26,7 @@ export interface TikTokProfileScrapeRequest {
    * Where to POST a notification when the task finishes. Overrides the account-level default
    * configured in Studio → API; pass an empty string to opt this task out of that default.
    * Must be a publicly reachable https URL. The event's `data.result` is a summary (`stats`, `download_url_available`),
-   * not the videos (a scrape can hold thousands); read those with `vn.tiktokProfile.resume(task_id).result()`.
+   * not the videos (a profile can hold thousands); read those with `vn.tiktokProfile.resume(task_id).result()`.
    */
   webhook_url?: string;
 }

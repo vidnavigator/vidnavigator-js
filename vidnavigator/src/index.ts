@@ -152,7 +152,7 @@ export type { FetchLike, FetchLikeResponse, FetchLikeReader } from './sse';
 export type { TaskStatus, PollableTask, PollOptions, JobOperation, SubmitOptions, RunOptions, JobInfo } from './jobs';
 
 /** SDK version (keep in sync with package.json) */
-export const SDK_VERSION = '5.4.0';
+export const SDK_VERSION = '5.4.1';
 
 /**
  * A LIVE room, and the start of a LIVE transcription or watch (TikTok or YouTube), usually answer in 1-5 s,
@@ -1010,7 +1010,7 @@ export class VidNavigatorClient {
   readonly tweetStatement: JobOperation<string | TweetStatementInput, TweetStatementAsyncJob, TweetStatement>;
 
   /**
-   * TikTok profile scrape, built on `POST /tiktok/profile`. The result is the completed task with
+   * The videos of a TikTok profile, built on `POST /tiktok/profile`. The result is the completed task with
    * every page of `videos` collected. Same shapes as {@link VidNavigatorClient.transcribe}.
    */
   readonly tiktokProfile: JobOperation<string | TikTokProfileScrapeRequest, TikTokProfileTask, TikTokProfileTask>;
@@ -2647,7 +2647,7 @@ export class VidNavigatorClient {
    *
    * The list is flat: `depth` is 0 for a comment and 1 or more for a reply, whose `parent_id` is the
    * ID of what it answers. Facebook counts comments it does not show to everyone: a whole list can
-   * hold fewer comments than `post.comments_count`.
+   * hold fewer comments than `post.comments`.
    *
    * `next_cursor` gets the next comments: send it back as `cursor`, alone or with `max_results` and
    * `include_usage` (the rest travels in it). It is `null` at the end; an answer can hold fewer

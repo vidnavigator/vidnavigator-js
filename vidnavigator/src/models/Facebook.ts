@@ -157,13 +157,15 @@ export interface FacebookPost {
   author: FacebookAuthor | null;
   /** The group the post was published in; `null` for a post outside a group. */
   group: FacebookGroup | null;
-  /** Number of reactions of all types. */
-  reactions_count: number | null;
-  reactions: FacebookReactions;
-  comments_count: number | null;
-  shares_count: number | null;
   /** Number of views, for a video. */
-  views_count: number | null;
+  views: number | null;
+  /** Number of reactions of all types, the number Facebook shows. `reactions` gives each type. */
+  likes: number | null;
+  /** Number of comments. */
+  comments: number | null;
+  /** Number of shares. */
+  shares: number | null;
+  reactions: FacebookReactions;
   /** Photos, videos and links of the post. */
   attachments: FacebookAttachment[];
   /** The post this one shares; `null` when it shares none. */
@@ -188,11 +190,11 @@ export interface FacebookComment {
   language: string | null;
   /** The page or person who wrote the comment. */
   author: FacebookAuthor | null;
-  /** Number of reactions of all types. */
-  reactions_count: number;
+  /** Number of reactions of all types, the number Facebook shows. `reactions` gives each type. */
+  likes: number;
   reactions: FacebookReactions;
   /** Number of replies to this comment. */
-  replies_count: number;
+  replies: number;
   /** 0 for a comment, 1 or more for a reply. */
   depth: number;
   /** ID of the comment this reply answers; `null` for a comment. */
@@ -223,7 +225,7 @@ export interface FacebookCommentedPost {
    * Number of comments Facebook shows on the post, replies included. Facebook counts comments it
    * does not show to everyone: a whole list can hold fewer.
    */
-  comments_count: number | null;
+  comments: number | null;
 }
 
 export interface FacebookSearchResult {
