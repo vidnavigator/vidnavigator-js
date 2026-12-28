@@ -6231,7 +6231,7 @@
     "/facebook/search": {
       "post": {
         "summary": "Search Facebook posts",
-        "description": "Search Facebook's public posts by keyword, without AI: the text, author, date, counts, photos, videos and links of each post.\n\n- `sort: latest` (default) gives the newest posts first. For days in the past, `top`, Facebook's own order, often finds more.\n- Facebook widens a search with near words. `match: all_words` keeps only the posts that hold every word of `query`, in their text, in the post they share or in the title of their link: it returns fewer posts.\n\n`data.next_cursor` gets the next posts: send it back as `cursor`. An answer can hold fewer posts than `max_results`, or none, and still have a `next_cursor`. `posts` is empty when Facebook finds none.",
+        "description": "Search Facebook's public posts by keyword, without AI: the text, author, date, counts, photos, videos and links of each post.\n\n- `sort: latest` (default) gives recent posts, the newest first in each answer. Facebook can add older posts to them: set `after_datetime` to leave them out. For days in the past, `top`, Facebook's own order, often finds more.\n- Facebook widens a search with near words. `match: all_words` keeps only the posts that hold every word of `query`, in their text, in the post they share or in the title of their link: it returns fewer posts.\n\n`data.next_cursor` gets the next posts: send it back as `cursor`. An answer can hold fewer posts than `max_results`, or none, and still have a `next_cursor`. The list ends (`next_cursor` is `null`) when Facebook gives no more posts, or none that fit your dates and `match` any more. `posts` is empty when Facebook finds none.",
         "operationId": "searchFacebook",
         "tags": [
           "Search"
@@ -6256,7 +6256,7 @@
                       "top"
                     ],
                     "default": "latest",
-                    "description": "`latest`: newest first. `top`: Facebook's own order."
+                    "description": "`latest`: recent posts, newest first in each answer. `top`: Facebook's own order."
                   },
                   "match": {
                     "type": "string",
@@ -6287,7 +6287,7 @@
                   "country": {
                     "type": "string",
                     "default": "FR",
-                    "description": "Country whose Facebook results you get (ISO 3166-1 alpha-2, lowercase or uppercase). Default `FR`.",
+                    "description": "Country whose Facebook results you get (ISO 3166-1 alpha-2, lowercase or uppercase). Default `FR`. A country Facebook cannot be searched from (`CN` or `RU`, for example) answers `400 invalid_parameter`.",
                     "example": "FR"
                   },
                   "location_id": {
@@ -6440,7 +6440,7 @@
     "/facebook/posts": {
       "post": {
         "summary": "List the posts of a Facebook page or group",
-        "description": "List the posts of a Facebook page, public profile or public group, newest first, without AI.\n\nWith `after_datetime` and `before_datetime` you get the posts of a period. `data.next_cursor` gets the next posts: send it back as `cursor`. An answer can hold fewer posts than `max_results`, or none, and still have a `next_cursor`: the posts of a group between two past dates come after all its newer ones.",
+        "description": "List the posts of a Facebook page, public profile or public group, newest first, without AI.\n\nWith `after_datetime` and `before_datetime` you get the posts of a period. `data.next_cursor` gets the next posts: send it back as `cursor`. An answer can hold fewer posts than `max_results`, or none, and still have a `next_cursor`: the posts of a group between two past dates come after all its newer ones, so an active group takes several calls to reach them. Go on until `next_cursor` is `null`.\n\nA private group answers `404 source_not_public`.",
         "operationId": "listFacebookPosts",
         "tags": [
           "Search"
