@@ -4151,7 +4151,7 @@ async function runFacebookTests() {
   const post = {
     id: '123456789012345', url: postUrl, text: 'Example text of a post.', published_at: '2026-12-26T18:30:00Z', author,
     group: { id: '345678901234567', name: 'Example Group', url: 'https://www.facebook.com/groups/345678901234567/' },
-    reactions_count: 134, reactions: { like: 120, love: 14 }, comments_count: 42, shares_count: 9, views_count: 1500,
+    likes: 134, reactions: { like: 120, love: 14 }, comments: 42, shares: 9, views: 1500,
     attachments: [reel, link],
     shared_post: {
       id: '567890123456789', url: `${pageUrl}/posts/567890123456789`, text: 'Example text of a shared post.',
@@ -4159,8 +4159,8 @@ async function runFacebookTests() {
     },
   };
   const barePost = {
-    id: '678901234567890', url: null, text: '', published_at: null, author: null, group: null, reactions_count: null, reactions: {},
-    comments_count: null, shares_count: null, views_count: null, attachments: [], shared_post: null,
+    id: '678901234567890', url: null, text: '', published_at: null, author: null, group: null, likes: null, reactions: {},
+    comments: null, shares: null, views: null, attachments: [], shared_post: null,
   };
 
   // search
@@ -4184,7 +4184,7 @@ async function runFacebookTests() {
   same(whole.author, author, 'FacebookPost author');
   same(whole.group, post.group, 'FacebookPost group');
   same(whole.reactions, { like: 120, love: 14 }, 'FacebookPost reactions by type');
-  same([whole.reactions_count, whole.comments_count, whole.shares_count, whole.views_count], [134, 42, 9, 1500], 'FacebookPost counts');
+  same([whole.likes, whole.comments, whole.shares, whole.views], [134, 42, 9, 1500], 'FacebookPost counts');
   same(whole.attachments, [reel, link], 'FacebookPost attachments: a video, and a link with its null fields');
   assert(whole.shared_post.published_at instanceof Date && whole.shared_post.published_at.toISOString() === '2026-12-25T08:00:00.000Z', 'FacebookSharedPost published_at is a Date');
   assert(whole.shared_post.author.name === 'Example User' && whole.shared_post.author.id === null && whole.shared_post.attachments[0].duration === 22.5, 'FacebookSharedPost author and attachments');
@@ -4226,31 +4226,31 @@ async function runFacebookTests() {
   const comment = {
     id: '456789012345678', url: `${postUrl}?comment_id=456789012345678`, text: 'Example text of a comment.', published_at: '2026-12-26T19:05:00Z', language: 'en',
     author: { id: 'pfbid0Example', name: 'Example User', url: null, avatar_url: null },
-    reactions_count: 3, reactions: { like: 3 }, replies_count: 1, depth: 0, parent_id: null, attachments: [],
+    likes: 3, reactions: { like: 3 }, replies: 1, depth: 0, parent_id: null, attachments: [],
   };
   const reply = {
     id: '789012345678901', url: null, text: '', published_at: null, language: null, author: null,
-    reactions_count: 0, reactions: {}, replies_count: 0, depth: 1, parent_id: '456789012345678',
+    likes: 0, reactions: {}, replies: 0, depth: 1, parent_id: '456789012345678',
     attachments: [{ type: 'photo', id: '890123456789012', url: null, image_url: 'https://cdn.example.com/photo.jpg', video_url: null, duration: null, description: null }],
   };
   http.on('POST /facebook/comments', [200, { status: 'success', data: {
-    post: { id: '123456789012345', url: postUrl, comments_count: 42 }, sort: 'latest', comments: [comment, reply], total_found: 2, next_cursor: 'cur-2',
+    post: { id: '123456789012345', url: postUrl, comments: 42 }, sort: 'latest', comments: [comment, reply], total_found: 2, next_cursor: 'cur-2',
   }, usage }]);
   const thread = await client.listFacebookComments({ url: postUrl, sort: 'latest', include_replies: true, max_results: 2, include_usage: true });
   sent('/facebook/comments', { url: postUrl, sort: 'latest', include_replies: true, max_results: 2, include_usage: true });
-  same(thread.post, { id: '123456789012345', url: postUrl, comments_count: 42 }, 'listFacebookComments post');
+  same(thread.post, { id: '123456789012345', url: postUrl, comments: 42 }, 'listFacebookComments post');
   assert(thread.sort === 'latest' && thread.total_found === 2 && thread.next_cursor === 'cur-2' && thread.usage instanceof sdk.UsageBlock, 'listFacebookComments sort, total_found, next_cursor and usage');
   const [first, answer] = thread.comments;
   assert(first.published_at instanceof Date && first.published_at.toISOString() === '2026-12-26T19:05:00.000Z', 'FacebookComment published_at is a Date');
   same({ ...first, published_at: comment.published_at }, comment, 'FacebookComment fields');
   assert(first.depth === 0 && first.parent_id === null && answer.depth === 1 && answer.parent_id === first.id, 'FacebookComment: a reply has a depth and the parent_id of its comment');
   same(answer, reply, 'FacebookComment: what Facebook does not give stays null');
-  http.on('POST /facebook/comments', [200, { status: 'success', data: { post: { id: '123456789012345', url: null, comments_count: null }, sort: 'top', comments: [], total_found: 0, next_cursor: null } }]);
+  http.on('POST /facebook/comments', [200, { status: 'success', data: { post: { id: '123456789012345', url: null, comments: null }, sort: 'top', comments: [], total_found: 0, next_cursor: null } }]);
   await client.listFacebookComments({ url: postUrl, include_replies: false });
   sent('/facebook/comments', { url: postUrl, include_replies: false });
   const end = await client.listFacebookComments({ cursor: 'cur-2' });
   sent('/facebook/comments', { cursor: 'cur-2' });
-  assert(end.comments.length === 0 && end.next_cursor === null && end.post.comments_count === null && end.usage === undefined, 'listFacebookComments: the end of the list, null count');
+  assert(end.comments.length === 0 && end.next_cursor === null && end.post.comments === null && end.usage === undefined, 'listFacebookComments: the end of the list, null count');
 
   // a list needs its first field or a cursor: checked before anything is sent
   const calls = http.calls.length;

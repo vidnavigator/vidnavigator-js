@@ -60,7 +60,7 @@ Some live tests are slow or cost extra credits, so they only run when their vari
 
 | Variable | Enables |
 |---|---|
-| `TEST_TIKTOK_PROFILE_URL` | TikTok profile scrape submit / poll / pagination (e.g. `https://www.tiktok.com/@tiktok`) |
+| `TEST_TIKTOK_PROFILE_URL` | TikTok profile task: submit / poll / pagination (e.g. `https://www.tiktok.com/@tiktok`) |
 | `TEST_TIKTOK_SEARCH_QUERY` | TikTok keyword search with `sort_by` / `published_within`, and with `country: 'fr'` (e.g. `ai tools`) |
 | `TEST_TIKTOK_LIVE_QUERY` | TikTok LIVE search: rooms, stream URLs, `include_stream_urls: false`, `country: 'gb'` (e.g. `gaming`, which had LIVE rooms in the US in every run) |
 | `TEST_TIKTOK_LIVE_TRANSCRIBE` | TikTok LIVE transcription: start, the event stream, get, list, start again, stop. Its value is a streamer who is on air at that moment: a username, a room id or a LIVE URL. Uses credits; the session is stopped at the end |
