@@ -48,7 +48,8 @@ export class AuthenticationError extends VidNavigatorError {
 }
 
 /**
- * Raised on HTTP 400 errors (invalid parameters).
+ * Raised on HTTP 400 errors (invalid parameters). `error_code` says which: `missing_parameter`,
+ * `invalid_parameter`, `invalid_url`, `invalid_cursor` (a `cursor` from another call, or altered)...
  */
 export class BadRequestError extends VidNavigatorError {
   constructor(message: string, status_code?: number, error_code?: string, error_message?: string, details?: any) {
@@ -70,7 +71,9 @@ export class AccessDeniedError extends VidNavigatorError {
 }
 
 /**
- * Raised when a requested resource is not found (HTTP 404).
+ * Raised when a requested resource is not found (HTTP 404). `error_code` says which. On the Facebook
+ * calls: `source_not_found` (no public page, profile or group at this address), `source_not_public`
+ * (its posts are not public) or `post_not_found`.
  */
 export class NotFoundError extends VidNavigatorError {
   constructor(message: string, status_code?: number, error_code?: string, error_message?: string, details?: any) {
@@ -104,7 +107,8 @@ export class PaymentRequiredError extends VidNavigatorError {
 }
 
 /**
- * Raised on 5xx server errors.
+ * Raised on 5xx server errors, and when a platform did not answer (HTTP 502: `youtube_unavailable`,
+ * `snapchat_unavailable`, `facebook_unavailable`): retry in a moment.
  */
 export class ServerError extends VidNavigatorError {
     constructor(message: string, status_code?: number, error_code?: string, error_message?: string, details?: any) {

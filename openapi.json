@@ -6228,6 +6228,826 @@
         }
       }
     },
+    "/facebook/search": {
+      "post": {
+        "summary": "Search Facebook posts",
+        "description": "Search Facebook's public posts by keyword, without AI: the text, author, date, counts, photos, videos and links of each post.\n\n- `sort: latest` (default) gives the newest posts first. For days in the past, `top`, Facebook's own order, often finds more.\n- Facebook widens a search with near words. `match: all_words` keeps only the posts that hold every word of `query`, in their text, in the post they share or in the title of their link: it returns fewer posts.\n\n`data.next_cursor` gets the next posts: send it back as `cursor`. An answer can hold fewer posts than `max_results`, or none, and still have a `next_cursor`. `posts` is empty when Facebook finds none.",
+        "operationId": "searchFacebook",
+        "tags": [
+          "Search"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "Words to search. Required, except with `cursor`.",
+                    "example": "example words"
+                  },
+                  "sort": {
+                    "type": "string",
+                    "enum": [
+                      "latest",
+                      "top"
+                    ],
+                    "default": "latest",
+                    "description": "`latest`: newest first. `top`: Facebook's own order."
+                  },
+                  "match": {
+                    "type": "string",
+                    "enum": [
+                      "broad",
+                      "all_words"
+                    ],
+                    "default": "broad",
+                    "description": "`broad`: what Facebook finds, near words included. `all_words`: only the posts that hold every word of `query` (upper case and accents do not count)."
+                  },
+                  "max_results": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "default": 10,
+                    "description": "Number of posts to return."
+                  },
+                  "after_datetime": {
+                    "type": "string",
+                    "description": "Only posts published on or after this moment. Accepts YYYY-MM-DD or ISO datetime with timezone.",
+                    "example": "2026-12-26T08:00:00Z"
+                  },
+                  "before_datetime": {
+                    "type": "string",
+                    "description": "Only posts published on or before this moment. Accepts YYYY-MM-DD (the whole day is included) or ISO datetime with timezone.",
+                    "example": "2026-12-27"
+                  },
+                  "country": {
+                    "type": "string",
+                    "default": "FR",
+                    "description": "Country whose Facebook results you get (ISO 3166-1 alpha-2, lowercase or uppercase). Default `FR`.",
+                    "example": "FR"
+                  },
+                  "location_id": {
+                    "type": "string",
+                    "description": "Numeric ID of a Facebook place (a city, a venue): the posts tagged there come first, then others when there are few.",
+                    "example": "123456789012345"
+                  },
+                  "cursor": {
+                    "type": "string",
+                    "description": "The `next_cursor` of the previous call, for the next posts. What you asked travels in it: only `max_results` and `include_usage` are read beside it."
+                  },
+                  "include_usage": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, the response includes the `usage` block of this request."
+                  }
+                }
+              },
+              "example": {
+                "query": "example words",
+                "sort": "latest",
+                "max_results": 10
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The posts Facebook finds. `posts` is empty when it finds none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "query": {
+                          "type": "string"
+                        },
+                        "sort": {
+                          "type": "string",
+                          "enum": [
+                            "latest",
+                            "top"
+                          ]
+                        },
+                        "match": {
+                          "type": "string",
+                          "enum": [
+                            "broad",
+                            "all_words"
+                          ]
+                        },
+                        "country": {
+                          "type": "string",
+                          "description": "Country of the results (ISO 3166-1 alpha-2, uppercase)."
+                        },
+                        "posts": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/FacebookPost"
+                          }
+                        },
+                        "total_found": {
+                          "type": "integer",
+                          "description": "Number of posts in this answer."
+                        },
+                        "next_cursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Send it as `cursor` for the next posts; `null` at the end of the list."
+                        }
+                      }
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccessDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "502": {
+            "description": "Facebook did not answer. Retry in a moment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "facebook_unavailable"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "facebook_unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/facebook/posts": {
+      "post": {
+        "summary": "List the posts of a Facebook page or group",
+        "description": "List the posts of a Facebook page, public profile or public group, newest first, without AI.\n\nWith `after_datetime` and `before_datetime` you get the posts of a period. `data.next_cursor` gets the next posts: send it back as `cursor`. An answer can hold fewer posts than `max_results`, or none, and still have a `next_cursor`: the posts of a group between two past dates come after all its newer ones.",
+        "operationId": "listFacebookPosts",
+        "tags": [
+          "Search"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "description": "Address of a page, public profile or public group. A username (`example.page`) or a numeric ID works for a page. Required, except with `cursor`.",
+                    "example": "https://www.facebook.com/example.page"
+                  },
+                  "max_results": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "default": 10,
+                    "description": "Number of posts to return."
+                  },
+                  "after_datetime": {
+                    "type": "string",
+                    "description": "Only posts published on or after this moment. Accepts YYYY-MM-DD or ISO datetime with timezone.",
+                    "example": "2026-12-26T08:00:00Z"
+                  },
+                  "before_datetime": {
+                    "type": "string",
+                    "description": "Only posts published on or before this moment. Accepts YYYY-MM-DD (the whole day is included) or ISO datetime with timezone.",
+                    "example": "2026-12-27"
+                  },
+                  "cursor": {
+                    "type": "string",
+                    "description": "The `next_cursor` of the previous call, for the next posts. What you asked travels in it: only `max_results` and `include_usage` are read beside it."
+                  },
+                  "include_usage": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, the response includes the `usage` block of this request."
+                  }
+                }
+              },
+              "example": {
+                "url": "https://www.facebook.com/example.page",
+                "max_results": 10
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The page or group, and its posts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "source": {
+                          "type": "object",
+                          "description": "The page, profile or group the posts come from.",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "enum": [
+                                "page",
+                                "group"
+                              ],
+                              "description": "`page`: a page or a profile. `group`: a group."
+                            },
+                            "id": {
+                              "type": "string",
+                              "description": "Facebook's numeric ID.",
+                              "example": "100000000000001"
+                            },
+                            "name": {
+                              "type": "string",
+                              "nullable": true,
+                              "example": "Example Page"
+                            },
+                            "url": {
+                              "type": "string",
+                              "format": "uri",
+                              "example": "https://www.facebook.com/example.page"
+                            }
+                          }
+                        },
+                        "posts": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/FacebookPost"
+                          }
+                        },
+                        "total_found": {
+                          "type": "integer",
+                          "description": "Number of posts in this answer."
+                        },
+                        "next_cursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Send it as `cursor` for the next posts; `null` at the end of the list."
+                        }
+                      }
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccessDenied"
+          },
+          "404": {
+            "description": "No public Facebook page, profile or group at this address (`source_not_found`), or one whose posts are not public (`source_not_public`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "source_not_found",
+                        "source_not_public"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "source_not_found",
+                        "source_not_public"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "502": {
+            "description": "Facebook did not answer. Retry in a moment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "facebook_unavailable"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "facebook_unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/facebook/post": {
+      "post": {
+        "summary": "Get one Facebook post",
+        "description": "Get one public Facebook post by its address, with its counts at the time of the call, without AI. A photo, a video or a reel is a post too.\n\nFor the comments of a post, use `/facebook/comments`.",
+        "operationId": "getFacebookPost",
+        "tags": [
+          "Search"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "description": "Address of a public post, photo, video, reel or group post, or a share link that leads to one (`fb.watch`, `facebook.com/share/...`).",
+                    "example": "https://www.facebook.com/example.page/posts/123456789012345"
+                  },
+                  "include_usage": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, the response includes the `usage` block of this request."
+                  }
+                },
+                "required": [
+                  "url"
+                ]
+              },
+              "example": {
+                "url": "https://www.facebook.com/example.page/posts/123456789012345"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The post.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "post": {
+                          "$ref": "#/components/schemas/FacebookPost"
+                        }
+                      }
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccessDenied"
+          },
+          "404": {
+            "description": "No public Facebook post at this address.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "post_not_found"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "post_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "502": {
+            "description": "Facebook did not answer. Retry in a moment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "facebook_unavailable"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "facebook_unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/facebook/comments": {
+      "post": {
+        "summary": "List the comments of a Facebook post",
+        "description": "List the comments of a public Facebook post, each followed by its replies, without AI.\n\nThe list is flat: `depth` is 0 for a comment and 1 or more for a reply, whose `parent_id` is the ID of what it answers. `data.next_cursor` gets the next comments: send it back as `cursor`.\n\nFacebook counts comments it does not show to everyone: a whole list can hold fewer comments than `post.comments_count`.",
+        "operationId": "listFacebookComments",
+        "tags": [
+          "Search"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "description": "Address of a public post, photo, video, reel or group post, or a share link that leads to one (`fb.watch`, `facebook.com/share/...`). Required, except with `cursor`.",
+                    "example": "https://www.facebook.com/example.page/posts/123456789012345"
+                  },
+                  "sort": {
+                    "type": "string",
+                    "enum": [
+                      "top",
+                      "latest"
+                    ],
+                    "default": "top",
+                    "description": "`top`: Facebook's own order. `latest`: newest first."
+                  },
+                  "include_replies": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "When true, each comment is followed by its replies, which count in `max_results`."
+                  },
+                  "max_results": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200,
+                    "default": 30,
+                    "description": "Number of comments to return."
+                  },
+                  "cursor": {
+                    "type": "string",
+                    "description": "The `next_cursor` of the previous call, for the next comments. What you asked travels in it: only `max_results` and `include_usage` are read beside it."
+                  },
+                  "include_usage": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, the response includes the `usage` block of this request."
+                  }
+                }
+              },
+              "example": {
+                "url": "https://www.facebook.com/example.page/posts/123456789012345",
+                "max_results": 30
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The comments of the post.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "post": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "example": "123456789012345"
+                            },
+                            "url": {
+                              "type": "string",
+                              "nullable": true,
+                              "format": "uri",
+                              "example": "https://www.facebook.com/example.page/posts/123456789012345"
+                            },
+                            "comments_count": {
+                              "type": "integer",
+                              "nullable": true,
+                              "description": "Number of comments Facebook shows on the post, replies included.",
+                              "example": 42
+                            }
+                          }
+                        },
+                        "sort": {
+                          "type": "string",
+                          "enum": [
+                            "top",
+                            "latest"
+                          ]
+                        },
+                        "comments": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/FacebookComment"
+                          }
+                        },
+                        "total_found": {
+                          "type": "integer",
+                          "description": "Number of comments in this answer, replies included."
+                        },
+                        "next_cursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Send it as `cursor` for the next comments; `null` at the end of the list."
+                        }
+                      }
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccessDenied"
+          },
+          "404": {
+            "description": "No public Facebook post at this address.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "post_not_found"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "post_not_found"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "502": {
+            "description": "Facebook did not answer. Retry in a moment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "facebook_unavailable"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "enum": [
+                        "facebook_unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/tweet/statement": {
       "post": {
         "summary": "Extract structured claim from an X/Twitter tweet",
@@ -15663,6 +16483,344 @@
               ]
             },
             "description": "The author's badges in this chat: the channel's owner, a moderator, a paying member, a verified channel."
+          }
+        }
+      },
+      "FacebookAuthor": {
+        "type": "object",
+        "description": "The page or person who wrote a post or a comment. A field Facebook does not give is `null`.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "nullable": true,
+            "description": "Facebook's ID. For a person it can be an ID that starts with `pfbid` instead of a number.",
+            "example": "100000000000001"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true,
+            "example": "Example Page"
+          },
+          "url": {
+            "type": "string",
+            "nullable": true,
+            "format": "uri",
+            "example": "https://www.facebook.com/example.page"
+          },
+          "avatar_url": {
+            "type": "string",
+            "nullable": true,
+            "format": "uri",
+            "description": "Link to the profile picture. It stops working after a while: use it soon after the call."
+          }
+        }
+      },
+      "FacebookReactions": {
+        "type": "object",
+        "description": "Reactions by type, for the types Facebook details: the most frequent ones. Empty when it details none.",
+        "properties": {
+          "like": {
+            "type": "integer"
+          },
+          "love": {
+            "type": "integer"
+          },
+          "care": {
+            "type": "integer"
+          },
+          "haha": {
+            "type": "integer"
+          },
+          "wow": {
+            "type": "integer"
+          },
+          "sad": {
+            "type": "integer"
+          },
+          "angry": {
+            "type": "integer"
+          }
+        },
+        "example": {
+          "like": 120,
+          "love": 14
+        }
+      },
+      "FacebookAttachment": {
+        "type": "object",
+        "description": "A photo, a video or a link of a post or a comment. A field that does not apply, or that Facebook does not give, is `null`.",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "photo",
+              "video",
+              "link"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "nullable": true,
+            "description": "Facebook's ID of the photo or video; `null` for a link.",
+            "example": "234567890123456"
+          },
+          "url": {
+            "type": "string",
+            "nullable": true,
+            "format": "uri",
+            "description": "Address of the photo or video on Facebook, or the address a link leads to.",
+            "example": "https://www.facebook.com/reel/234567890123456/"
+          },
+          "image_url": {
+            "type": "string",
+            "nullable": true,
+            "format": "uri",
+            "description": "Link to the photo, or to the picture of the video. It stops working after a while: use it soon after the call."
+          },
+          "video_url": {
+            "type": "string",
+            "nullable": true,
+            "format": "uri",
+            "description": "Link to the video file (MP4). It stops working after a while: use it soon after the call."
+          },
+          "duration": {
+            "type": "number",
+            "nullable": true,
+            "description": "Length of the video in seconds.",
+            "example": 22.5
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "description": "For a photo, the description Facebook gives of it; for a link, its title."
+          }
+        }
+      },
+      "FacebookSharedPost": {
+        "type": "object",
+        "description": "The post that a post shares.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "nullable": true
+          },
+          "url": {
+            "type": "string",
+            "nullable": true,
+            "format": "uri"
+          },
+          "text": {
+            "type": "string"
+          },
+          "published_at": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "author": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FacebookAuthor"
+              }
+            ],
+            "nullable": true,
+            "description": "Who wrote the shared post."
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FacebookAttachment"
+            }
+          }
+        }
+      },
+      "FacebookPost": {
+        "type": "object",
+        "description": "A public Facebook post: no AI analysis, no transcription. A field Facebook does not give is `null`.",
+        "required": [
+          "id",
+          "text",
+          "reactions",
+          "attachments"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Facebook's ID of the post.",
+            "example": "123456789012345"
+          },
+          "url": {
+            "type": "string",
+            "nullable": true,
+            "format": "uri",
+            "example": "https://www.facebook.com/example.page/posts/123456789012345"
+          },
+          "text": {
+            "type": "string",
+            "description": "Text of the post; empty for a post without text.",
+            "example": "Example text of a post."
+          },
+          "published_at": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "When the post was published (UTC).",
+            "example": "2026-12-26T18:30:00Z"
+          },
+          "author": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FacebookAuthor"
+              }
+            ],
+            "nullable": true,
+            "description": "The page or person who wrote the post."
+          },
+          "group": {
+            "type": "object",
+            "nullable": true,
+            "description": "The group the post was published in; `null` for a post outside a group.",
+            "properties": {
+              "id": {
+                "type": "string",
+                "nullable": true,
+                "example": "345678901234567"
+              },
+              "name": {
+                "type": "string",
+                "nullable": true,
+                "example": "Example Group"
+              },
+              "url": {
+                "type": "string",
+                "nullable": true,
+                "format": "uri",
+                "example": "https://www.facebook.com/groups/345678901234567/"
+              }
+            }
+          },
+          "reactions_count": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Number of reactions of all types.",
+            "example": 134
+          },
+          "reactions": {
+            "$ref": "#/components/schemas/FacebookReactions"
+          },
+          "comments_count": {
+            "type": "integer",
+            "nullable": true,
+            "example": 42
+          },
+          "shares_count": {
+            "type": "integer",
+            "nullable": true,
+            "example": 9
+          },
+          "views_count": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Number of views, for a video."
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FacebookAttachment"
+            },
+            "description": "Photos, videos and links of the post."
+          },
+          "shared_post": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FacebookSharedPost"
+              }
+            ],
+            "nullable": true,
+            "description": "The post this one shares; `null` when it shares none."
+          }
+        }
+      },
+      "FacebookComment": {
+        "type": "object",
+        "description": "A comment on a public Facebook post, or a reply to one. A field Facebook does not give is `null`.",
+        "required": [
+          "id",
+          "text",
+          "reactions_count",
+          "reactions",
+          "replies_count",
+          "depth",
+          "attachments"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Facebook's ID of the comment.",
+            "example": "456789012345678"
+          },
+          "url": {
+            "type": "string",
+            "nullable": true,
+            "format": "uri",
+            "example": "https://www.facebook.com/example.page/posts/123456789012345?comment_id=456789012345678"
+          },
+          "text": {
+            "type": "string",
+            "description": "Text of the comment; empty for a picture alone.",
+            "example": "Example text of a comment."
+          },
+          "published_at": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "When the comment was published (UTC).",
+            "example": "2026-12-26T19:05:00Z"
+          },
+          "language": {
+            "type": "string",
+            "nullable": true,
+            "description": "Language of the text, as Facebook recognizes it (ISO 639-1).",
+            "example": "en"
+          },
+          "author": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FacebookAuthor"
+              }
+            ],
+            "nullable": true,
+            "description": "The page or person who wrote the comment."
+          },
+          "reactions_count": {
+            "type": "integer",
+            "description": "Number of reactions of all types.",
+            "example": 3
+          },
+          "reactions": {
+            "$ref": "#/components/schemas/FacebookReactions"
+          },
+          "replies_count": {
+            "type": "integer",
+            "description": "Number of replies to this comment.",
+            "example": 1
+          },
+          "depth": {
+            "type": "integer",
+            "description": "0 for a comment, 1 or more for a reply.",
+            "example": 0
+          },
+          "parent_id": {
+            "type": "string",
+            "nullable": true,
+            "description": "ID of the comment this reply answers; `null` for a comment."
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FacebookAttachment"
+            },
+            "description": "Pictures and videos of the comment."
           }
         }
       },

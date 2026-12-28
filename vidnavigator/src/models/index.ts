@@ -15,3 +15,4 @@ export * from './Usage';
 export * from './Watch';
 export * from './YouTube';
 export * from './Snapchat';
+export * from './Facebook';

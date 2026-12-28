@@ -17,6 +17,7 @@ The official JavaScript/TypeScript SDK for the [VidNavigator Developer API](http
 - **TikTok LIVE room** — check one room or streamer right away, with its latest comments, pinned comment and top viewers.
 - **YouTube live info** — check one YouTube live or channel right away: live, scheduled or ended, its viewers and likes, and the latest messages of its chat.
 - **Snapchat, without AI** — search Snapchat by keyword and country, read a hashtag's or a topic's Spotlight videos, a country's trending feed, the latest snaps at a place, a public profile with its story and highlights, or one Spotlight video.
+- **Facebook, without AI**: search public posts by keyword, list the posts of a page, a public profile or a public group, get one post with its counts, or read a post's comments and their replies.
 - **TikTok and YouTube LIVE transcription in real time**: what is said in a TikTok LIVE room or a YouTube live, sentence by sentence as it is said, over one event stream, by polling or by webhook.
 - **TikTok and YouTube LIVE watch in real time**: what a TikTok LIVE room or a YouTube live shows, scene by scene while it is on air, with the text readable on screen.
 - **Instagram carousel support** — select a specific video by index, or transcribe every video in a carousel post with one call.
@@ -1221,6 +1222,67 @@ try {
 - The webhook of a YouTube session receives `youtube_live_watch.scenes` and `youtube_live_watch.ended`, with `platform: 'youtube'` in `data`.
 - Errors at the start: those of [YouTube LIVE transcription](#10d-youtube-live-transcription-in-real-time). `ServerError` (`'live_unavailable'`, 502) means YouTube does not serve the live or its picture.
 
+### 10h. Facebook: search, posts of a page or group, one post, comments (sync)
+
+Four calls read public Facebook posts and comments in one request, no job and no AI. Each takes one object, sends only the fields you give, and accepts `include_usage`.
+
+```ts
+// Search public posts by keyword, newest first
+const found = await vn.searchFacebook({ query: 'example words', max_results: 20 });
+for (const post of found.posts) {
+  console.log(post.published_at, post.author?.name, post.text, post.reactions_count, post.url);
+}
+
+// The posts of a page over a period, page by page
+let page = await vn.listFacebookPosts({
+  url: 'https://www.facebook.com/example.page', // or a public profile, or a public group
+  after_datetime: '2026-12-01',
+  before_datetime: '2026-12-26', // the whole day is included
+  max_results: 50,
+});
+const posts = [...page.posts];
+while (page.next_cursor) {
+  page = await vn.listFacebookPosts({ cursor: page.next_cursor, max_results: 50 });
+  posts.push(...page.posts);
+}
+console.log(page.source.type, page.source.name, posts.length);
+
+// One post, with its counts at the time of the call
+const { post } = await vn.getFacebookPost({ url: 'https://www.facebook.com/example.page/posts/123456789012345' });
+console.log(post.text, post.reactions, post.comments_count, post.shares_count);
+
+// The comments of a post, each followed by its replies
+const thread = await vn.listFacebookComments({
+  url: 'https://www.facebook.com/example.page/posts/123456789012345',
+  sort: 'latest',
+  max_results: 100,
+});
+for (const comment of thread.comments) {
+  console.log(`${'  '.repeat(comment.depth)}${comment.author?.name}: ${comment.text}`);
+}
+
+// What the video of a post says
+const video = post.attachments.find((attachment) => attachment.type === 'video');
+if (video?.url) {
+  const { transcript } = await vn.transcribe(video.url);
+  console.log(transcript);
+}
+```
+
+- `searchFacebook({ query, sort?, match?, max_results?, after_datetime?, before_datetime?, country?, location_id?, cursor? })` returns `{ query, sort, match, country, posts, total_found, next_cursor }`, 1 to 100 posts per call (default 10). `sort: 'latest'` (default) gives the newest posts first; `'top'`, Facebook's own order, is better for days in the past. Facebook widens a search with near words, more so with `'latest'`: `match: 'all_words'` keeps only the posts that hold every word of the query (in their text, the post they share or the title of their link; upper case and accents do not count), so fewer posts, sometimes none. `country` is whose Facebook results you get (ISO 3166-1 alpha-2, lowercase or uppercase, default `FR`). `location_id` is the numeric ID of a Facebook place, as a string: the posts tagged there come first.
+- `listFacebookPosts({ url, max_results?, after_datetime?, before_datetime?, cursor? })` returns `{ source, posts, total_found, next_cursor }`, newest first, 1 to 100 posts per call (default 10). `url` is the address of a page, a public profile or a public group; a username (`example.page`) or a numeric ID works for a page. `source` has `type` (`'page'`, also for a profile, or `'group'`), `id`, `name` and `url`. Nothing public at this address: `NotFoundError` (`'source_not_found'`); its posts are not public: `NotFoundError` (`'source_not_public'`).
+- `getFacebookPost({ url })` returns `{ post }` for a post, a photo, a video, a reel, a group post or a share link that leads to one (`fb.watch`, `facebook.com/share/...`). No public post at this address: `NotFoundError` (`'post_not_found'`).
+- `listFacebookComments({ url, sort?, include_replies?, max_results?, cursor? })` returns `{ post, sort, comments, total_found, next_cursor }`, 1 to 200 comments per call (default 30), replies included. `sort` is `'top'` (default, Facebook's own order) or `'latest'`. The list is flat: `depth` is 0 for a comment and 1 or more for a reply, whose `parent_id` is the `id` of what it answers; `include_replies: false` leaves the replies out. Facebook counts comments it does not show to everyone, so a whole list can be shorter than `post.comments_count`.
+- **Duration:** a call for 100 posts can take about a minute. A shorter `axiosConfig.timeout` is raised to 2 minutes for these calls, never lowered.
+- **Dates:** `after_datetime` and `before_datetime` take `YYYY-MM-DD` or an ISO datetime with timezone. A day alone in `before_datetime` is included whole.
+- **Next page:** send `next_cursor` back as `cursor`. What you asked travels in it: only `max_results` and `include_usage` are read beside it. An answer can hold fewer results than `max_results`, even none, and still have a `next_cursor`; `null` is the end. A list without its `query` or `url` and without `cursor` throws before anything is sent.
+- A `FacebookPost` has `id`, `url`, `text`, `published_at` as a `Date`, `author`, `group`, `reactions_count`, `reactions` (by type), `comments_count`, `shares_count`, `views_count`, `attachments` and `shared_post`. A `FacebookComment` has `id`, `url`, `text`, `published_at`, `language`, `author`, `reactions_count`, `reactions`, `replies_count`, `depth`, `parent_id` and `attachments`. A field Facebook does not give is `null`; `text`, `reactions` and `attachments` are always there. For a person, `author.id` can start with `pfbid` instead of being a number.
+- An attachment is a `'photo'`, a `'video'` or a `'link'`. The address of a video (`url`, or the post's own `url`) works with `getTranscript()`, `transcribe()`, `watch()` and `extractVideo()`. `image_url`, `video_url` and `author.avatar_url` stop working after a while: use them soon after the call.
+- Other errors: `BadRequestError` (`'invalid_url'`, `'invalid_cursor'`, `'invalid_parameter'`, `'missing_parameter'`); `ServerError` (`'facebook_unavailable'`, 502) when Facebook does not answer: retry in a moment.
+- Billing of `searchFacebook` and `listFacebookPosts`: 1 `residential_request` per 10 posts returned, at least 1 per call. A call that reads a lot and finds little (narrow dates, `match: 'all_words'`) costs at least 1 per 3 pages of results read for a search, and per 5 for a page or a group.
+- Billing of `getFacebookPost` and `listFacebookComments`: 1 `standard_request` per post, and 1 per 30 comments returned, at least 1 per call and per 10 pages read (the replies of one comment are a page). Some of these calls are billed in `residential_request` instead, with the same count; `include_usage` shows which.
+- Each page read with `next_cursor` is a call of its own, billed the same way. A call that fails is not charged, a 404 or a 502 included.
+
 ### 11. Organize files with namespaces
 
 ```ts
@@ -1451,6 +1513,10 @@ With `include_scenes: true`, the `TweetStatement` also has `frames_analyzed`, an
 | `getSnapchatPlaceSnaps(payload)` | The latest snaps at a place (`POST /v1/snapchat/geo/search`). Returns `{ place, snaps, other_places, total_found, usage? }` |
 | `getSnapchatProfile(payload)` | A public profile (`POST /v1/snapchat/profile`). Options: `include_snaps`. Returns `{ profile, spotlights, story, highlights, usage? }` |
 | `getSnapchatVideo(payload)` | One Spotlight video (`POST /v1/snapchat/video`). Returns `{ video, usage? }` |
+| `searchFacebook(payload)` | Search public Facebook posts by keyword, without AI (`POST /v1/facebook/search`). Options: `sort`, `match`, `max_results`, `after_datetime`, `before_datetime`, `country` (default `FR`), `location_id`, `cursor`. Returns `{ query, sort, match, country, posts, total_found, next_cursor, usage? }`. See [Facebook](#10h-facebook-search-posts-of-a-page-or-group-one-post-comments-sync) |
+| `listFacebookPosts(payload)` | The posts of a page, a public profile or a public group, newest first (`POST /v1/facebook/posts`). Options: `max_results`, `after_datetime`, `before_datetime`, `cursor`. Returns `{ source, posts, total_found, next_cursor, usage? }` |
+| `getFacebookPost(payload)` | One public post, with its counts (`POST /v1/facebook/post`). Returns `{ post, usage? }` |
+| `listFacebookComments(payload)` | The comments of a post and their replies (`POST /v1/facebook/comments`). Options: `sort`, `include_replies`, `max_results`, `cursor`. Returns `{ post, sort, comments, total_found, next_cursor, usage? }` |
 | `searchFiles(payload)` | Semantic search across uploaded files, with optional `namespace_ids` scope |
 
 **`searchYouTube` options:** `analyze` (`false` or left out: YouTube's own results; `true`: each video found also analysed), and the `listYouTubeSearch` options below, the same with or without `analyze`. With `analyze: true`, `max_results` is also capped by your plan's limit, `focus: 'relevance'` puts the best matches first and `focus: 'popularity'` the videos that answer the query, most viewed first, and `purpose` sets what the analysis looks for (`'standard'` (default) \| `'support'` \| `'oppose'` \| `'example'` \| `'explain'` \| `'illustrate'`; without `analyze: true`, it throws before anything is sent).
@@ -1498,12 +1564,12 @@ try {
 
 | Error Class | HTTP | When |
 |-------------|:----:|------|
-| `BadRequestError` | 400 | Invalid parameters |
+| `BadRequestError` | 400 | Invalid parameters (`invalid_parameter`, `missing_parameter`, `invalid_url`, `invalid_cursor`, ...) |
 | `AuthenticationError` | 401 | Invalid or missing API key |
 | `PaymentRequiredError` | 402 | Any 402. Its two subclasses, `InsufficientCreditsError` and `StorageQuotaExceededError`, say which one |
 | `InsufficientCreditsError` | 402 | Not enough credits (`insufficient_credits`), at job submit or while a job runs. Extends `PaymentRequiredError` |
 | `AccessDeniedError` | 403 | Insufficient permissions |
-| `NotFoundError` | 404 | Resource does not exist, a job's `task_id` is unknown or expired (`task_not_found`), or there is no YouTube channel at that address (`channel_not_found`), or no such YouTube live or TikTok LIVE room (`live_not_found`), or no such Snapchat hashtag, topic, place, profile or video (`hashtag_not_found`, `topic_not_found`, `place_not_found`, `profile_not_found`, `video_not_found`) |
+| `NotFoundError` | 404 | Resource does not exist, a job's `task_id` is unknown or expired (`task_not_found`), or there is no YouTube channel at that address (`channel_not_found`), or no such YouTube live or TikTok LIVE room (`live_not_found`), or no such Snapchat hashtag, topic, place, profile or video (`hashtag_not_found`, `topic_not_found`, `place_not_found`, `profile_not_found`, `video_not_found`), or no public Facebook page, profile, group or post at that address (`source_not_found`, `post_not_found`), or a Facebook page, profile or group whose posts are not public (`source_not_public`) |
 | `ScenesNotAvailableError` | 409 | `include_scenes` was asked on an uploaded file that has no scenes to read (`scenes_not_available`). Has `scenes_status` (`'none'`, `'processing'` or `'failed'`) and, when failed, `scenes_error` |
 | `StorageQuotaExceededError` | 402 | The storage of the plan is full (`storage_quota_exceeded`, on upload). A `PaymentRequiredError`, from 3.0.2 |
 | `RateLimitExceededError` | 429 | Too many requests (`rate_limit_exceeded`): see the [rate limits](https://docs.vidnavigator.com/api-reference/rate-limiting) |
@@ -1511,7 +1577,7 @@ try {
 | `TooManyActiveSessionsError` | 429 | A LIVE transcription or a LIVE watch could not start: your organization's limit of LIVEs transcribed, or watched, at once, TikTok and YouTube together, is reached (`too_many_active_sessions`). Not a `RateLimitExceededError`: stop a session or wait for one to end |
 | `LiveEndedError` | 409 | A LIVE transcription or a LIVE watch could not start: the LIVE is not on air, or the YouTube video is not live now (`live_ended`) |
 | `GeoRestrictedError` | 451 | Content unavailable in your region |
-| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a YouTube list or `getYouTubeLiveInfo` call (`youtube_unavailable`, 502), or did not serve a live, its sound or its picture (`live_unavailable`, 502), or Snapchat did not answer a Snapchat call (`snapchat_unavailable`, 502): retry later |
+| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a YouTube list or `getYouTubeLiveInfo` call (`youtube_unavailable`, 502), or did not serve a live, its sound or its picture (`live_unavailable`, 502), or Snapchat did not answer a Snapchat call (`snapchat_unavailable`, 502), or Facebook did not answer a Facebook call (`facebook_unavailable`, 502): retry later |
 | `SystemOverloadError` | 503 | Temporary overload (has `retry_after_seconds`) |
 | `TaskTimeoutError` | - | Waiting for a job took longer than `timeoutMs`. Has `task_id`; the job keeps running, so `resume(task_id)` it |
 | `WebhookSignatureError` | - | `constructWebhookEvent()` got a missing, invalid, or expired signature |
@@ -1536,6 +1602,9 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `YouTubeLiveComment` | A message of a live's chat, from `getYouTubeLiveInfo` with `include_comments`: `id`, `author`, `author_channel_id`, `text`, `created_at` as a `Date`, `type` (`'text'`, `'super_chat'`, `'super_sticker'`, `'membership'`), `amount`, `badges` |
 | `SnapchatVideo` | A Spotlight video, from the Snapchat calls: `id`, `url`, `title`, `description`, `caption`, `thumbnail`, `video_url`, `duration`, `published_at` as a `Date`, `views`, `likes`, `comments`, `shares`, `creator`, `creator_name`, `creator_url`, `hashtags`, `keywords`, `blocked_countries`, `transcript_url`, `width`, `height`. Fields Snapchat does not give are absent |
 | `SnapchatProfile`, `SnapchatProfileResult`, `SnapchatPlace`, `SnapchatPlaceSnap`, `SnapchatStory`, `SnapchatSnap` | The profile, the profile found by a search, the place, a snap at a place, a story or highlight and one of its snaps, as described in [Snapchat](#10f-snapchat-search-hashtags-topics-trending-places-profiles-one-video-sync) |
+| `FacebookPost` | A public Facebook post, from the Facebook calls: `id`, `url`, `text`, `published_at` as a `Date`, `author`, `group`, `reactions_count`, `reactions`, `comments_count`, `shares_count`, `views_count`, `attachments`, `shared_post`. Fields Facebook does not give are `null` |
+| `FacebookComment` | A comment or a reply, from `listFacebookComments`: `id`, `url`, `text`, `published_at` as a `Date`, `language`, `author`, `reactions_count`, `reactions`, `replies_count`, `depth`, `parent_id`, `attachments`. Fields Facebook does not give are `null` |
+| `FacebookAuthor`, `FacebookReactions`, `FacebookAttachment`, `FacebookSharedPost`, `FacebookGroup`, `FacebookSource` | Who wrote a post or a comment, its reactions by type, a photo, video or link, the post it shares, its group, and the page, profile or group of a list, as described in [Facebook](#10h-facebook-search-posts-of-a-page-or-group-one-post-comments-sync) |
 | `FileSearchResult` | Extends `FileInfo` with `relevance_score`, `query_answer`, timestamps, signed URL |
 | `UsageData` | Account-level usage from `getUsage()`: credits info, per-service activity counts, storage metrics, subscription details |
 | `UsageBlock` | Per-call usage returned when `include_usage: true`: `charges[]`, `total_credits`, `credits_remaining_after`, `waived`, plus `charge_for(service_type)` and `analysis_tokens` accessors |
@@ -1564,6 +1633,14 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `LiveWatchSession` | A real-time watch session on a LIVE, TikTok or YouTube: `id`, `platform` (`'tiktok'` or `'youtube'`), `status` / `isActive`, `end_reason`, `error`, `room`, `max_duration_minutes`, `duration_seconds`, `billed_seconds`, `scenes_count`, `stop_requested`, dates as `Date` |
 | `LiveScene` | What a LIVE shows between `start` and `end`: `seq`, `description`, `on_screen_text`, `timestamp` as a `Date` |
 | `TweetStatement` | Structured X/Twitter claim analysis, topics, entities, tone, intent, and source text; with `include_scenes`, `frames_analyzed` and `scenes_error` |
+
+## What's new in 5.4.0
+
+*2026-12-28*
+
+- **[Facebook](#10h-facebook-search-posts-of-a-page-or-group-one-post-comments-sync):** four calls, without a job and without AI. `searchFacebook({ query, sort?, match?, ... })` (public posts by keyword), `listFacebookPosts({ url, ... })` (the posts of a page, a public profile or a public group), `getFacebookPost({ url })` (one post with its counts) and `listFacebookComments({ url, sort?, include_replies?, ... })` (the comments of a post and their replies). The three lists have a `next_cursor`: send it back as `cursor`, nothing else is needed. All accept `include_usage`. New types: `FacebookPost`, `FacebookComment`, `FacebookAuthor`, `FacebookReactions`, `FacebookAttachment`, `FacebookSharedPost`, `FacebookGroup`, `FacebookSource` and one request and result type per call.
+- `NotFoundError` now also covers `source_not_found`, `source_not_public` and `post_not_found`; `ServerError` covers `facebook_unavailable` (502).
+- `openapi.json` copied from the API.
 
 ## What's new in 5.3.0
 

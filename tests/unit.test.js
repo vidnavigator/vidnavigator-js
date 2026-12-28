@@ -842,6 +842,7 @@ const YT_COMMENTS_JSON = [
     'listYouTubeSearch', 'listYouTubeLive', 'listYouTubeChannelVideos', 'getYouTubeLiveInfo',
     'searchSnapchat', 'getSnapchatHashtagVideos', 'getSnapchatTopicVideos', 'getSnapchatTrendingVideos',
     'getSnapchatPlaceSnaps', 'getSnapchatProfile', 'getSnapchatVideo',
+    'searchFacebook', 'listFacebookPosts', 'getFacebookPost', 'listFacebookComments',
     'searchFiles',
     'getUsage', 'healthCheck',
   ];
@@ -4124,6 +4125,189 @@ async function runSnapchatTests() {
   }
 }
 
+// --- Facebook, without AI ---
+async function runFacebookTests() {
+  const client = new sdk.VidNavigatorClient({ apiKey: 'test-key' });
+  const http = makeHttpStub(client);
+  const sent = (path, body) => {
+    const call = http.last();
+    const data = typeof call.data === 'string' ? JSON.parse(call.data) : call.data;
+    assert(call.method === 'POST' && call.url === path, `${path} is posted`);
+    assert(JSON.stringify(data) === JSON.stringify(body), `${path} sends only the given fields (${JSON.stringify(data)})`);
+  };
+  const same = (got, wanted, label) => assert(JSON.stringify(got) === JSON.stringify(wanted), label, JSON.stringify(got));
+  const usage = { charges: [{ service_type: 'residential_request', quantity: 1, credits: 0.005 }], total_credits: 0.005 };
+  const pageUrl = 'https://www.facebook.com/example.page';
+  const postUrl = `${pageUrl}/posts/123456789012345`;
+  const author = { id: '100000000000001', name: 'Example Page', url: pageUrl, avatar_url: 'https://cdn.example.com/avatar.jpg' };
+  const reel = {
+    type: 'video', id: '234567890123456', url: 'https://www.facebook.com/reel/234567890123456/',
+    image_url: 'https://cdn.example.com/picture.jpg', video_url: 'https://cdn.example.com/video.mp4', duration: 22.5, description: null,
+  };
+  const link = {
+    type: 'link', id: null, url: 'https://www.example.com/article', image_url: null, video_url: null, duration: null, description: 'Example title',
+  };
+  // A post with everything, and one with nothing but what is always there.
+  const post = {
+    id: '123456789012345', url: postUrl, text: 'Example text of a post.', published_at: '2026-12-26T18:30:00Z', author,
+    group: { id: '345678901234567', name: 'Example Group', url: 'https://www.facebook.com/groups/345678901234567/' },
+    reactions_count: 134, reactions: { like: 120, love: 14 }, comments_count: 42, shares_count: 9, views_count: 1500,
+    attachments: [reel, link],
+    shared_post: {
+      id: '567890123456789', url: `${pageUrl}/posts/567890123456789`, text: 'Example text of a shared post.',
+      published_at: '2026-12-25T08:00:00Z', author: { id: null, name: 'Example User', url: null, avatar_url: null }, attachments: [reel],
+    },
+  };
+  const barePost = {
+    id: '678901234567890', url: null, text: '', published_at: null, author: null, group: null, reactions_count: null, reactions: {},
+    comments_count: null, shares_count: null, views_count: null, attachments: [], shared_post: null,
+  };
+
+  // search
+  http.on('POST /facebook/search', [200, { status: 'success', data: {
+    query: 'example words', sort: 'top', match: 'all_words', country: 'BE', posts: [post, barePost], total_found: 2, next_cursor: 'cur-2',
+  }, usage }]);
+  const asked = {
+    query: 'example words', sort: 'top', match: 'all_words', max_results: 20, after_datetime: '2026-12-20', before_datetime: '2026-12-26T18:30:00Z',
+    country: 'be', location_id: '123456789012345', include_usage: true,
+  };
+  const found = await client.searchFacebook(asked);
+  sent('/facebook/search', asked);
+  assert(found.query === 'example words' && found.sort === 'top' && found.match === 'all_words' && found.country === 'BE', 'searchFacebook query / sort / match / country');
+  assert(found.posts.length === 2 && found.total_found === 2 && found.next_cursor === 'cur-2', 'searchFacebook posts, total_found and next_cursor');
+  assert(found.usage instanceof sdk.UsageBlock && found.usage.total_credits === 0.005, 'searchFacebook usage');
+
+  // a whole post, and one whose fields are null
+  const [whole, bare] = found.posts;
+  assert(whole.published_at instanceof Date && whole.published_at.toISOString() === '2026-12-26T18:30:00.000Z', 'FacebookPost published_at is a Date');
+  assert(whole.id === post.id && whole.url === postUrl && whole.text === post.text, 'FacebookPost id / url / text');
+  same(whole.author, author, 'FacebookPost author');
+  same(whole.group, post.group, 'FacebookPost group');
+  same(whole.reactions, { like: 120, love: 14 }, 'FacebookPost reactions by type');
+  same([whole.reactions_count, whole.comments_count, whole.shares_count, whole.views_count], [134, 42, 9, 1500], 'FacebookPost counts');
+  same(whole.attachments, [reel, link], 'FacebookPost attachments: a video, and a link with its null fields');
+  assert(whole.shared_post.published_at instanceof Date && whole.shared_post.published_at.toISOString() === '2026-12-25T08:00:00.000Z', 'FacebookSharedPost published_at is a Date');
+  assert(whole.shared_post.author.name === 'Example User' && whole.shared_post.author.id === null && whole.shared_post.attachments[0].duration === 22.5, 'FacebookSharedPost author and attachments');
+  same(bare, barePost, 'FacebookPost: what Facebook does not give stays null, text / reactions / attachments stay there');
+  assert(post.published_at === '2026-12-26T18:30:00Z', 'the answer of the API is not changed');
+
+  // next pages: the cursor alone, or with max_results
+  http.on('POST /facebook/search', [200, { status: 'success', data: { query: 'example words', sort: 'latest', match: 'broad', country: 'FR', posts: [], total_found: 0, next_cursor: 'cur-3' } }]);
+  const none = await client.searchFacebook({ cursor: 'cur-2' });
+  sent('/facebook/search', { cursor: 'cur-2' });
+  assert(none.posts.length === 0 && none.next_cursor === 'cur-3' && none.usage === undefined, 'searchFacebook: no post and still a next_cursor; no usage when not asked');
+  http.on('POST /facebook/search', [200, { status: 'success', data: { query: 'example words', sort: 'latest', match: 'broad', country: 'FR', posts: [], total_found: 0, next_cursor: null } }]);
+  const last = await client.searchFacebook({ cursor: 'cur-3', max_results: 50, query: undefined, sort: null });
+  sent('/facebook/search', { cursor: 'cur-3', max_results: 50 });
+  assert(last.next_cursor === null, 'searchFacebook: next_cursor is null at the end');
+
+  // the posts of a page, a group
+  http.on('POST /facebook/posts', [200, { status: 'success', data: {
+    source: { type: 'page', id: '100000000000001', name: 'Example Page', url: pageUrl }, posts: [post], total_found: 1, next_cursor: 'cur-2',
+  }, usage }]);
+  const listed = await client.listFacebookPosts({ url: 'example.page', max_results: 1, after_datetime: '2026-12-01', before_datetime: '2026-12-26', include_usage: true });
+  sent('/facebook/posts', { url: 'example.page', max_results: 1, after_datetime: '2026-12-01', before_datetime: '2026-12-26', include_usage: true });
+  same(listed.source, { type: 'page', id: '100000000000001', name: 'Example Page', url: pageUrl }, 'listFacebookPosts source');
+  assert(listed.posts[0].published_at instanceof Date && listed.total_found === 1 && listed.next_cursor === 'cur-2' && listed.usage instanceof sdk.UsageBlock, 'listFacebookPosts result and usage');
+  http.on('POST /facebook/posts', [200, { status: 'success', data: {
+    source: { type: 'group', id: '345678901234567', name: null, url: 'https://www.facebook.com/groups/345678901234567/' }, posts: [], total_found: 0, next_cursor: null,
+  } }]);
+  const group = await client.listFacebookPosts({ cursor: 'cur-2' });
+  sent('/facebook/posts', { cursor: 'cur-2' });
+  assert(group.source.type === 'group' && group.source.name === null && group.posts.length === 0 && group.next_cursor === null && group.usage === undefined, 'listFacebookPosts: a group, a null name, the end of the list');
+
+  // one post
+  http.on('POST /facebook/post', [200, { status: 'success', data: { post }, usage }]);
+  const one = await client.getFacebookPost({ url: 'https://fb.watch/example/', include_usage: true });
+  sent('/facebook/post', { url: 'https://fb.watch/example/', include_usage: true });
+  assert(one.post.id === post.id && one.post.published_at instanceof Date && one.post.shared_post.published_at instanceof Date && one.usage instanceof sdk.UsageBlock, 'getFacebookPost result and usage');
+
+  // comments: a comment and its reply
+  const comment = {
+    id: '456789012345678', url: `${postUrl}?comment_id=456789012345678`, text: 'Example text of a comment.', published_at: '2026-12-26T19:05:00Z', language: 'en',
+    author: { id: 'pfbid0Example', name: 'Example User', url: null, avatar_url: null },
+    reactions_count: 3, reactions: { like: 3 }, replies_count: 1, depth: 0, parent_id: null, attachments: [],
+  };
+  const reply = {
+    id: '789012345678901', url: null, text: '', published_at: null, language: null, author: null,
+    reactions_count: 0, reactions: {}, replies_count: 0, depth: 1, parent_id: '456789012345678',
+    attachments: [{ type: 'photo', id: '890123456789012', url: null, image_url: 'https://cdn.example.com/photo.jpg', video_url: null, duration: null, description: null }],
+  };
+  http.on('POST /facebook/comments', [200, { status: 'success', data: {
+    post: { id: '123456789012345', url: postUrl, comments_count: 42 }, sort: 'latest', comments: [comment, reply], total_found: 2, next_cursor: 'cur-2',
+  }, usage }]);
+  const thread = await client.listFacebookComments({ url: postUrl, sort: 'latest', include_replies: true, max_results: 2, include_usage: true });
+  sent('/facebook/comments', { url: postUrl, sort: 'latest', include_replies: true, max_results: 2, include_usage: true });
+  same(thread.post, { id: '123456789012345', url: postUrl, comments_count: 42 }, 'listFacebookComments post');
+  assert(thread.sort === 'latest' && thread.total_found === 2 && thread.next_cursor === 'cur-2' && thread.usage instanceof sdk.UsageBlock, 'listFacebookComments sort, total_found, next_cursor and usage');
+  const [first, answer] = thread.comments;
+  assert(first.published_at instanceof Date && first.published_at.toISOString() === '2026-12-26T19:05:00.000Z', 'FacebookComment published_at is a Date');
+  same({ ...first, published_at: comment.published_at }, comment, 'FacebookComment fields');
+  assert(first.depth === 0 && first.parent_id === null && answer.depth === 1 && answer.parent_id === first.id, 'FacebookComment: a reply has a depth and the parent_id of its comment');
+  same(answer, reply, 'FacebookComment: what Facebook does not give stays null');
+  http.on('POST /facebook/comments', [200, { status: 'success', data: { post: { id: '123456789012345', url: null, comments_count: null }, sort: 'top', comments: [], total_found: 0, next_cursor: null } }]);
+  await client.listFacebookComments({ url: postUrl, include_replies: false });
+  sent('/facebook/comments', { url: postUrl, include_replies: false });
+  const end = await client.listFacebookComments({ cursor: 'cur-2' });
+  sent('/facebook/comments', { cursor: 'cur-2' });
+  assert(end.comments.length === 0 && end.next_cursor === null && end.post.comments_count === null && end.usage === undefined, 'listFacebookComments: the end of the list, null count');
+
+  // a list needs its first field or a cursor: checked before anything is sent
+  const calls = http.calls.length;
+  for (const [name, call, message] of [
+    ['searchFacebook({})', () => client.searchFacebook({}), 'Pass query, or the cursor of a previous call'],
+    ['searchFacebook({ query: " " })', () => client.searchFacebook({ query: ' ' }), 'Pass query, or the cursor of a previous call'],
+    ['listFacebookPosts({ max_results })', () => client.listFacebookPosts({ max_results: 5 }), 'Pass url, or the cursor of a previous call'],
+    ['listFacebookComments({ cursor: null })', () => client.listFacebookComments({ cursor: null }), 'Pass url, or the cursor of a previous call'],
+  ]) {
+    const e = await call().then(() => null, (err) => err);
+    assert(e instanceof sdk.VidNavigatorError && e.status_code === undefined && e.message === message, `${name} throws before anything is sent`, e && e.message);
+  }
+  assert(http.calls.length === calls, 'nothing was sent');
+
+  // errors
+  const error = (code) => ({ status: 'error', error: code, error_code: code, message: 'No.' });
+  for (const [path, call, status, code, Cls] of [
+    ['/facebook/search', () => client.searchFacebook({ query: 'a', max_results: 500 }), 400, 'invalid_parameter', sdk.BadRequestError],
+    ['/facebook/search', () => client.searchFacebook({ cursor: 'nope' }), 400, 'invalid_cursor', sdk.BadRequestError],
+    ['/facebook/search', () => client.searchFacebook({ query: 'a' }), 402, 'insufficient_credits', sdk.InsufficientCreditsError],
+    ['/facebook/search', () => client.searchFacebook({ query: 'a' }), 502, 'facebook_unavailable', sdk.ServerError],
+    ['/facebook/posts', () => client.listFacebookPosts({ url: postUrl }), 400, 'invalid_url', sdk.BadRequestError],
+    ['/facebook/posts', () => client.listFacebookPosts({ url: pageUrl }), 404, 'source_not_found', sdk.NotFoundError],
+    ['/facebook/posts', () => client.listFacebookPosts({ url: pageUrl }), 404, 'source_not_public', sdk.NotFoundError],
+    ['/facebook/posts', () => client.listFacebookPosts({ url: pageUrl }), 502, 'facebook_unavailable', sdk.ServerError],
+    ['/facebook/post', () => client.getFacebookPost({ url: '' }), 400, 'missing_parameter', sdk.BadRequestError],
+    ['/facebook/post', () => client.getFacebookPost({ url: postUrl }), 404, 'post_not_found', sdk.NotFoundError],
+    ['/facebook/post', () => client.getFacebookPost({ url: postUrl }), 502, 'facebook_unavailable', sdk.ServerError],
+    ['/facebook/comments', () => client.listFacebookComments({ url: postUrl }), 404, 'post_not_found', sdk.NotFoundError],
+    ['/facebook/comments', () => client.listFacebookComments({ url: postUrl }), 502, 'facebook_unavailable', sdk.ServerError],
+  ]) {
+    http.on(`POST ${path}`, [status, error(code)]);
+    const e = await call().then(() => null, (err) => err);
+    assert(e instanceof Cls && e.status_code === status && e.error_code === code, `${path} ${status} ${code} throws ${Cls.name}`, e && `${e.name}: ${e.status_code} ${e.error_code}`);
+  }
+
+  // A call can take about a minute: a shorter timeout is raised to 120 s, never lowered. Snapchat keeps its own.
+  {
+    const seen = [];
+    const real = new sdk.VidNavigatorClient({ apiKey: 'k', axiosConfig: { timeout: 30000 } });
+    real.client.request = async (config) => {
+      seen.push(config.timeout);
+      return { data: { status: 'success', data: { posts: [], comments: [], post: { id: '1', text: '', reactions: {}, attachments: [] }, videos: [], next_cursor: null } } };
+    };
+    await real.searchFacebook({ query: 'q' });
+    await real.listFacebookPosts({ url: pageUrl });
+    await real.getFacebookPost({ url: postUrl });
+    await real.listFacebookComments({ url: postUrl });
+    await real.searchSnapchat({ query: 'q' });
+    real.client.defaults.timeout = 300000;
+    await real.searchFacebook({ query: 'q' });
+    real.client.defaults.timeout = 0;
+    await real.searchFacebook({ query: 'q' });
+    same(seen.map((value) => value ?? null), [120000, 120000, 120000, 120000, null, 300000, null], 'Facebook timeout raised to 120 s, never lowered');
+  }
+}
+
 async function runUsageTests() {
   const client = new sdk.VidNavigatorClient({ apiKey: 'test-key' });
   client.request = async (method, url) => {
@@ -4157,6 +4341,7 @@ runClientMethodTests()
   .then(runYouTubeListTests)
   .then(runYouTubeLiveInfoTests)
   .then(runSnapchatTests)
+  .then(runFacebookTests)
   .then(() => process.exit(summary()))
   .catch((e) => {
     fail('client method tests', e.stack || e.message);
