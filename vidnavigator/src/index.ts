@@ -152,7 +152,7 @@ export type { FetchLike, FetchLikeResponse, FetchLikeReader } from './sse';
 export type { TaskStatus, PollableTask, PollOptions, JobOperation, SubmitOptions, RunOptions, JobInfo } from './jobs';
 
 /** SDK version (keep in sync with package.json) */
-export const SDK_VERSION = '5.4.1';
+export const SDK_VERSION = '5.5.0';
 
 /**
  * A LIVE room, and the start of a LIVE transcription or watch (TikTok or YouTube), usually answer in 1-5 s,
@@ -403,6 +403,11 @@ export type GetFileResult = {
   transcript?: TranscriptOutput;
   /** Present when the file is `completed` and `transcript` is empty: why. */
   transcript_error?: WatchTranscriptError;
+  /**
+   * Present only on a file uploaded with `include_speakers`, or from the web app, when its speakers
+   * could not be told apart: `transcript` then comes without `speaker` labels.
+   */
+  speakers_error?: SpeakersError;
   /** What the file shows, in chronological order. Present once `file_info.scenes_status` is `completed`. */
   scenes?: VideoScene[];
 };
@@ -1873,6 +1878,7 @@ export class VidNavigatorClient {
         file_info: FileInfoJSON;
         transcript?: TranscriptSegmentJSON[] | string;
         transcript_error?: WatchTranscriptError;
+        speakers_error?: SpeakersError;
         scenes?: VideoSceneJSON[];
       }>
     >('GET', `/file/${file_id}`, undefined, query);
@@ -1881,6 +1887,7 @@ export class VidNavigatorClient {
       file_info: FileInfo.fromJSON(response.data.file_info),
       transcript: transcriptFromJSON(response.data.transcript),
       ...(response.data.transcript_error ? { transcript_error: response.data.transcript_error } : {}),
+      ...(response.data.speakers_error ? { speakers_error: response.data.speakers_error } : {}),
       ...parseScenes(response.data.scenes),
     };
   }
@@ -1890,6 +1897,9 @@ export class VidNavigatorClient {
    * analyzed as well, next to its transcription: follow `file_info.scenes_status` with
    * {@link VidNavigatorClient.getFile}, which returns the scenes once it is `completed`. An audio
    * file has no picture: its `scenes_status` is `failed`, with `frames_not_available`.
+   *
+   * With `include_speakers: true`, each segment of the transcript that `getFile` returns has a
+   * `speaker` label. The choice is made at the upload, and `retryFileProcessing` keeps it.
    */
   async uploadFile(options: {
     filePath: string;
@@ -1897,6 +1907,13 @@ export class VidNavigatorClient {
     namespace_ids?: string[];
     /** Default false. `true` also analyzes the scenes of the file (video files only). */
     include_scenes?: boolean;
+    /**
+     * Add a `speaker` label (`'A'`, `'B'`, ...) to each segment of the transcript that `getFile`
+     * returns. The labels tell the voices of the file apart; they do not identify people. With the
+     * `transcript_text` of `getFile`, the text has one line per speaker turn, each starting with
+     * its label (`A: ...`). Default `false`.
+     */
+    include_speakers?: boolean;
   }): Promise<UploadFileResult> {
     const form = new FormData();
     form.append('file', fs.createReadStream(options.filePath));
@@ -1907,6 +1924,7 @@ export class VidNavigatorClient {
       form.append('namespace_ids', JSON.stringify(options.namespace_ids));
     }
     appendOptionalFormField(form, 'include_scenes', options.include_scenes);
+    appendOptionalFormField(form, 'include_speakers', options.include_speakers);
 
     try {
       const response = await this.client.post<{

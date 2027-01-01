@@ -2092,6 +2092,52 @@ async function runScenesTests() {
   assert(uploadedAudio.file_info.scenes_status === 'failed', 'uploadFile of an audio file with scenes: scenes_status is failed');
   assert(same(uploadedAudio.file_info.scenes_error, fx.NO_PICTURE), 'uploadFile of an audio file with scenes: scenes_error is frames_not_available');
 
+  // ── uploadFile and getFile with include_speakers: sent only when given, the labels and speakers_error exposed ──
+  {
+    const segments = [{ text: 'Who is with us?', start: 0, end: 1.5 }, { text: 'Hi.', start: 1.6, end: 2 }];
+    const labelled = [{ ...segments[0], speaker: 'A' }, { ...segments[1], speaker: 'B' }];
+    const speakers_error = {
+      error: 'speakers_not_available',
+      message: 'The speakers of this file could not be told apart. The transcript is returned without speaker labels.',
+    };
+    const file_info = { id: 'talk', name: 'interview.mp3', status: 'completed', has_transcript: true };
+    const answer = (data) => http.on('GET /file/talk', [200, { status: 'success', data: { file_info, ...data } }]);
+
+    http.on('POST /upload/file', [201, fx.uploadWithoutScenes]);
+    for (const include_speakers of [true, false]) {
+      await client.uploadFile({ filePath: __filename, include_speakers });
+      assert(formFieldValue(http.last().data, 'include_speakers') === String(include_speakers), `uploadFile sends include_speakers as "${include_speakers}"`);
+    }
+    for (const options of [{}, { include_speakers: undefined }]) {
+      await client.uploadFile({ filePath: __filename, ...options });
+      assert(same(formFieldNames(http.last().data), ['file']), `uploadFile does not send include_speakers when it is ${'include_speakers' in options ? 'undefined' : 'left out'}`);
+    }
+    await client.uploadFile({ filePath: __filename, wait_for_completion: true, namespace_ids: ['ns1'], include_scenes: true, include_speakers: true });
+    assert(same(formFieldNames(http.last().data), ['file', 'wait_for_completion', 'namespace_ids', 'include_scenes', 'include_speakers']), 'uploadFile sends include_speakers beside the other options', formFieldNames(http.last().data).join(','));
+
+    http.on('POST /upload/file', [400, { status: 'error', error: 'invalid_include_speakers', message: 'include_speakers must be a boolean' }]);
+    const invalid = await client.uploadFile({ filePath: __filename, include_speakers: 'maybe' }).catch((err) => err);
+    assert(invalid instanceof sdk.BadRequestError && invalid.status_code === 400 && invalid.error_code === 'invalid_include_speakers', 'uploadFile with an include_speakers that is not a boolean: BadRequestError invalid_include_speakers', invalid && `${invalid.name}: ${invalid.error_code}`);
+
+    answer({ transcript: labelled });
+    const told = await client.getFile('talk');
+    assert(told.transcript.map((s) => `${s.speaker}: ${s.text}`).join('|') === 'A: Who is with us?|B: Hi.', 'getFile: each segment has its speaker');
+    assert(told.transcript[0] instanceof sdk.TranscriptSegment && !('speakers_error' in told), 'getFile: no speakers_error when the speakers were told apart');
+
+    answer({ transcript: 'A: Who is with us?\nB: Hi.' });
+    const text = await client.getFile('talk', { transcript_text: true });
+    assert(text.transcript === 'A: Who is with us?\nB: Hi.', 'getFile: with transcript_text, one line per speaker turn');
+
+    answer({ transcript: segments, speakers_error });
+    const untold = await client.getFile('talk');
+    assert(same(untold.speakers_error, speakers_error), 'getFile: speakers_error');
+    assert(untold.transcript.length === 2 && untold.transcript.every((s) => !('speaker' in s)), 'getFile: with speakers_error, the transcript has no labels');
+
+    answer({ transcript: segments });
+    const without = await client.getFile('talk');
+    assert(!('speakers_error' in without) && same(without.transcript, segments), 'getFile: without the option, the result is what it was');
+  }
+
   // ── getFile: scenes_status, and the scenes once completed ──
   http.on(`GET /file/${fx.AUDIO_FILE_ID}`, [200, fx.getAudioFile]);
   const audio = await client.getFile(fx.AUDIO_FILE_ID);

@@ -841,6 +841,30 @@ try {
 
 An audio file has no picture. `watchFile()` throws `BadRequestError` with `error_code` `'frames_not_available'` for it, and an audio file uploaded with `include_scenes` gets `scenes_status` `'failed'` with the same code in `file_info.scenes_error`. A file without speech is extracted from its scenes alone, and the result has a `transcript_error`.
 
+### 8c. Speakers of an uploaded file
+
+To know which voice says what in a file, pass `include_speakers: true` at the upload: each segment of its transcript then has a `speaker` label.
+
+```ts
+const { file_id } = await vn.uploadFile({ filePath: './interview.mp3', include_speakers: true });
+
+let file = await vn.getFile(file_id);
+while (file.file_info.status === 'processing') {
+  await new Promise((r) => setTimeout(r, 5000));
+  file = await vn.getFile(file_id);
+}
+
+if (Array.isArray(file.transcript)) {
+  for (const seg of file.transcript) console.log(`${seg.speaker}: ${seg.text}`);
+}
+// A: Welcome back. Who is with us today?
+// B: Hi, thanks for having me.
+```
+
+The label tells voices apart, it does not identify people. When the speakers could not be told apart, the transcript comes without labels and `speakers_error` is set (`speakers_not_available`). With `getFile(file_id, { transcript_text: true })`, the text has one line per speaker turn, each starting with its label (`A: ...`).
+
+The choice is made at the upload, and `retryFileProcessing()` keeps it. To get the labels of a file uploaded without the option, upload it again.
+
 ### 9. Extract structured data
 
 Define a schema, as a standard JSON Schema, and get back clean, structured data extracted from what any video or file says and, with `include_scenes`, what it shows. Or skip the schema and say what you want in plain words with `what_to_extract`: a summary, the people and places mentioned, the answer to a question, anything you would have asked of an analysis. Per-call usage tracking included (see [Per-call usage](#per-call-usage)).
@@ -1457,7 +1481,7 @@ See [YouTube LIVE watch in real time](#10g-youtube-live-watch-in-real-time).
 |--------|-------------|
 | `getFiles(query?)` | List uploaded files (paginated). Filter by `status` or `namespace_id` |
 | `getFile(file_id, query?)` | Get file info and transcript, and the `scenes` of the file once `file_info.scenes_status` is `'completed'`. Pass `transcript_text: true` for plain text |
-| `uploadFile(options)` | Upload audio/video. Options: `filePath`, `wait_for_completion`, `namespace_ids`, `include_scenes` (also analyze the scenes of a video file) |
+| `uploadFile(options)` | Upload audio/video. Options: `filePath`, `wait_for_completion`, `namespace_ids`, `include_scenes` (also analyze the scenes of a video file), `include_speakers` (a `speaker` label on each segment of the transcript) |
 | `watchFile(file_id)` | Start the scene analysis of a file already uploaded (`POST /v1/watch/file` with `{ file_id }`). Returns `{ file_id, scenes_status, message }`, with `scenes_status` `'processing'` or `'completed'` |
 | `deleteFile(file_id)` | Delete a file |
 | `getFileUrl(file_id)` | Get a signed download URL |
@@ -1633,6 +1657,14 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `LiveWatchSession` | A real-time watch session on a LIVE, TikTok or YouTube: `id`, `platform` (`'tiktok'` or `'youtube'`), `status` / `isActive`, `end_reason`, `error`, `room`, `max_duration_minutes`, `duration_seconds`, `billed_seconds`, `scenes_count`, `stop_requested`, dates as `Date` |
 | `LiveScene` | What a LIVE shows between `start` and `end`: `seq`, `description`, `on_screen_text`, `timestamp` as a `Date` |
 | `TweetStatement` | Structured X/Twitter claim analysis, topics, entities, tone, intent, and source text; with `include_scenes`, `frames_analyzed` and `scenes_error` |
+
+## What's new in 5.5.0
+
+*2027-01-01*
+
+- **[Speaker labels](#8c-speakers-of-an-uploaded-file) on uploaded files:** `uploadFile({ filePath, include_speakers: true })` adds a `speaker` label (`'A'`, `'B'`, ...) to each segment of the transcript that `getFile()` returns, to tell the voices of the file apart. It does not identify a person, and labels belong to one transcription: the same person can get another letter in another file. Designed for up to 8 speakers. The choice is made at the upload, and `retryFileProcessing()` keeps it. The price of a transcription does not change.
+- **`speakers_error`** (`error`, `message`) on the `GetFileResult`, when the speakers could not be told apart: the transcript then comes without labels.
+- `openapi.json`: this option added.
 
 ## What's new in 5.4.1
 
