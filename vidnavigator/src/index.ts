@@ -142,6 +142,23 @@ import {
   facebookPostFromJSON,
   facebookPostsFromJSON,
   facebookCommentFromJSON,
+  InstagramSearchRequest,
+  InstagramSearchResult,
+  InstagramProfileRequest,
+  InstagramProfileLookupResult,
+  InstagramProfile,
+  InstagramProfileListRequest,
+  InstagramPostsResult,
+  InstagramReelsResult,
+  InstagramPostRequest,
+  InstagramPostResult,
+  InstagramCommentsRequest,
+  InstagramCommentsResult,
+  InstagramPostJSON,
+  InstagramCommentJSON,
+  instagramPostFromJSON,
+  instagramPostsFromJSON,
+  instagramCommentFromJSON,
 } from './models';
 import { VidNavigatorError, PaymentRequiredError } from './errors';
 import { buildApiError } from './http';
@@ -177,6 +194,9 @@ const YOUTUBE_LIST_TIMEOUT_MS = 60_000;
  * posts. A shorter configured axios timeout is raised to this for those calls only.
  */
 const FACEBOOK_TIMEOUT_MS = 120_000;
+
+/** An Instagram call answers in one request. A shorter configured axios timeout is raised to this for those calls only. */
+const INSTAGRAM_TIMEOUT_MS = 90_000;
 
 //region --- Interfaces ---
 export interface SDKConfig {
@@ -841,11 +861,14 @@ function liveRoomBody<T extends { room_id?: string; username?: string; url?: str
 }
 
 /**
- * The body of a YouTube or Facebook list call: the fields that were given, nothing else, so the
- * API's defaults apply to the others. A first page needs `first` (`query`, `channel` or `url`), a
- * next page the `cursor` of the previous one. Checked before anything is sent.
+ * The body of a YouTube, Facebook or Instagram list call: the fields that were given, nothing else,
+ * so the API's defaults apply to the others. A first page needs `first` (`query`, `channel`, `url` or
+ * `username`), a next page the `cursor` of the previous one. Checked before anything is sent.
  */
-function cursorListBody(payload: object | undefined, first: 'query' | 'channel' | 'url'): Record<string, unknown> {
+function cursorListBody(
+  payload: object | undefined,
+  first: 'query' | 'channel' | 'url' | 'username'
+): Record<string, unknown> {
   const given = Object.fromEntries(
     Object.entries(payload ?? {}).filter(([, value]) => value !== undefined && value !== null)
   );
@@ -2405,7 +2428,7 @@ export class VidNavigatorClient {
 
   // --- Snapchat, without AI: every call answers at once ---
 
-  /** Posts one Snapchat or Facebook body and returns the `data` of the answer with its `usage`, when asked. */
+  /** Posts one Snapchat, Facebook or Instagram body and returns the `data` of the answer with its `usage`, when asked. */
   private async postForData<D extends object>(
     path: string,
     payload: object,
@@ -2725,6 +2748,174 @@ export class VidNavigatorClient {
       post: data.post,
       sort: data.sort,
       comments: (data.comments ?? []).map(facebookCommentFromJSON),
+      total_found: data.total_found ?? 0,
+      next_cursor: data.next_cursor ?? null,
+    };
+    if (usage) result.usage = usage;
+    return result;
+  }
+
+  // --- Instagram, without AI: every call answers at once ---
+
+  /**
+   * The popular Instagram reels of a keyword, without AI: caption, date, views, likes, comments and
+   * creator, up to 24 per call. It is a short list, usually fewer than 100 reels in all, rarely
+   * recent, and empty for many keywords: try a shorter or more common word. To follow what is
+   * published now, list the reels of a creator with {@link VidNavigatorClient.listInstagramReels}.
+   *
+   * `next_cursor` gets the next reels: send it back as `cursor` (the words travel in it). It is
+   * `null` at the end of the list.
+   *
+   * Needs `query` or `cursor`: without one it throws `VidNavigatorError` before anything is sent.
+   * Throws `BadRequestError` for an invalid parameter (`error_code` `invalid_parameter`) or a cursor
+   * from another call or altered (`invalid_cursor`); `ServerError` with `error_code`
+   * `instagram_unavailable` (HTTP 502) when Instagram did not answer: retry in a few minutes.
+   */
+  async searchInstagram(payload: InstagramSearchRequest): Promise<InstagramSearchResult> {
+    const body = cursorListBody(payload, 'query');
+    // The cursor already carries the mode.
+    if (!body.cursor && !body.mode) body.mode = 'popular';
+    const { data, usage } = await this.postForData<{
+      query: string;
+      mode: string;
+      posts?: InstagramPostJSON[];
+      total_found?: number;
+      next_cursor?: string | null;
+    }>('/instagram/search', body, INSTAGRAM_TIMEOUT_MS);
+    const result: InstagramSearchResult = {
+      query: data.query,
+      mode: data.mode,
+      posts: instagramPostsFromJSON(data.posts),
+      total_found: data.total_found ?? 0,
+      next_cursor: data.next_cursor ?? null,
+    };
+    if (usage) result.usage = usage;
+    return result;
+  }
+
+  /**
+   * One Instagram profile, without AI: name, bio, links, number of followers, picture and highlights
+   * (the stories kept on the profile). `username` takes the username, `@username` or the address of
+   * the profile. A private profile is given too, with `private: true`: its posts and reels cannot be
+   * listed. The number of posts of a profile is not available.
+   *
+   * Throws `NotFoundError` (`error_code` `profile_not_found`) when there is no profile at this
+   * username, `BadRequestError` (`invalid_parameter`) when `username` is not one; `ServerError` with
+   * `error_code` `instagram_unavailable` (HTTP 502): retry in a few minutes.
+   */
+  async getInstagramProfile(payload: InstagramProfileRequest): Promise<InstagramProfileLookupResult> {
+    const { data, usage } = await this.postForData<{ profile: InstagramProfile }>('/instagram/profile', payload, INSTAGRAM_TIMEOUT_MS);
+    const result: InstagramProfileLookupResult = { profile: data.profile };
+    if (usage) result.usage = usage;
+    return result;
+  }
+
+  /**
+   * The posts of a public Instagram profile, without AI: photos, carousels, videos and reels, its
+   * pinned posts first, then the latest ones, 12 per call. Each has its `caption`, `hashtags` and
+   * `published_at_estimated`. This list has no views, likes, comments or exact date:
+   * {@link VidNavigatorClient.listInstagramReels} gives the counts of the reels,
+   * {@link VidNavigatorClient.getInstagramPost} the likes, the number of comments and the date of one post.
+   *
+   * `next_cursor` gets the next posts: send it back as `cursor` (the profile travels in it). It is
+   * `null` at the end of the list.
+   *
+   * Needs `username` or `cursor`: without one it throws `VidNavigatorError` before anything is sent.
+   * Throws `AccessDeniedError` (`error_code` `profile_private`) for a private profile,
+   * `NotFoundError` (`profile_not_found`) when there is no profile at this username,
+   * `BadRequestError` for an invalid parameter (`invalid_parameter`) or a cursor from another call or
+   * altered (`invalid_cursor`); `ServerError` with `error_code` `instagram_unavailable` (HTTP 502):
+   * retry in a few minutes.
+   */
+  async listInstagramPosts(payload: InstagramProfileListRequest): Promise<InstagramPostsResult> {
+    const { data, usage } = await this.postForData<{
+      username: string;
+      posts?: InstagramPostJSON[];
+      total_found?: number;
+      next_cursor?: string | null;
+    }>('/instagram/posts', cursorListBody(payload, 'username'), INSTAGRAM_TIMEOUT_MS);
+    const result: InstagramPostsResult = {
+      username: data.username,
+      posts: instagramPostsFromJSON(data.posts),
+      total_found: data.total_found ?? 0,
+      next_cursor: data.next_cursor ?? null,
+    };
+    if (usage) result.usage = usage;
+    return result;
+  }
+
+  /**
+   * The reels of a public Instagram profile, without AI, the latest first, 12 per call, with their
+   * `views`, `likes`, `comments` and `published_at_estimated`. This list has no caption, length or
+   * exact date: {@link VidNavigatorClient.getInstagramPost} gives them for one reel. The `url` of a
+   * reel works with `transcribe()`, `watch()` and `extractVideo()`.
+   *
+   * `next_cursor` gets the next reels: send it back as `cursor` (the profile travels in it). It is
+   * `null` at the end of the list.
+   *
+   * Needs `username` or `cursor`: without one it throws `VidNavigatorError` before anything is sent.
+   * It throws the same errors as {@link VidNavigatorClient.listInstagramPosts}.
+   */
+  async listInstagramReels(payload: InstagramProfileListRequest): Promise<InstagramReelsResult> {
+    const { data, usage } = await this.postForData<{
+      username: string;
+      reels?: InstagramPostJSON[];
+      total_found?: number;
+      next_cursor?: string | null;
+    }>('/instagram/reels', cursorListBody(payload, 'username'), INSTAGRAM_TIMEOUT_MS);
+    const result: InstagramReelsResult = {
+      username: data.username,
+      reels: instagramPostsFromJSON(data.reels),
+      total_found: data.total_found ?? 0,
+      next_cursor: data.next_cursor ?? null,
+    };
+    if (usage) result.usage = usage;
+    return result;
+  }
+
+  /**
+   * One public Instagram post or reel, without AI: its caption, exact date, likes, number of comments
+   * and creator, the address of its video file and, for a carousel, each photo and video in `media`.
+   * The number of views is not available here: {@link VidNavigatorClient.listInstagramReels} gives it
+   * for the reels of a profile.
+   *
+   * Throws `NotFoundError` (`error_code` `post_not_found`) when there is no public post at this
+   * address, `BadRequestError` (`invalid_url`) when `url` is not the address of a post or reel;
+   * `ServerError` with `error_code` `instagram_unavailable` (HTTP 502): retry in a few minutes.
+   */
+  async getInstagramPost(payload: InstagramPostRequest): Promise<InstagramPostResult> {
+    const { data, usage } = await this.postForData<{ post: InstagramPostJSON }>('/instagram/post', payload, INSTAGRAM_TIMEOUT_MS);
+    const result: InstagramPostResult = { post: instagramPostFromJSON(data.post) };
+    if (usage) result.usage = usage;
+    return result;
+  }
+
+  /**
+   * The comments of a public Instagram post or reel, without AI, in the order Instagram chooses (not
+   * by date), up to 24 per call. `url` takes the same addresses as
+   * {@link VidNavigatorClient.getInstagramPost}. The replies to a comment are not available.
+   * Instagram counts them, and the comments it hides, in the number of comments of a post: a whole
+   * list can hold fewer.
+   *
+   * `next_cursor` gets the next comments: send it back as `cursor` (the post travels in it). It is
+   * `null` at the end of the list.
+   *
+   * Needs `url` or `cursor`: without one it throws `VidNavigatorError` before anything is sent.
+   * Throws `NotFoundError` (`error_code` `post_not_found`) when there is no public post at this
+   * address, `BadRequestError` when `url` is not the address of a post or reel (`invalid_url`) or for
+   * a cursor from another call or altered (`invalid_cursor`); `ServerError` with `error_code`
+   * `instagram_unavailable` (HTTP 502): retry in a few minutes.
+   */
+  async listInstagramComments(payload: InstagramCommentsRequest): Promise<InstagramCommentsResult> {
+    const { data, usage } = await this.postForData<{
+      post: InstagramCommentsResult['post'];
+      comments?: InstagramCommentJSON[];
+      total_found?: number;
+      next_cursor?: string | null;
+    }>('/instagram/comments', cursorListBody(payload, 'url'), INSTAGRAM_TIMEOUT_MS);
+    const result: InstagramCommentsResult = {
+      post: data.post,
+      comments: (data.comments ?? []).map(instagramCommentFromJSON),
       total_found: data.total_found ?? 0,
       next_cursor: data.next_cursor ?? null,
     };

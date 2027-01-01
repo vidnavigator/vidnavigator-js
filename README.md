@@ -102,6 +102,10 @@ const { posts } = await vn.searchFacebook({ query: 'example words' });
 for (const post of posts) console.log(post.published_at, post.author?.name, post.text, post.url);
 const { comments } = await vn.listFacebookComments({ url: 'https://www.facebook.com/example.page/posts/123456789012345' });
 for (const comment of comments) console.log(comment.depth, comment.author?.name, comment.text);
+
+// The latest reels of an Instagram profile, with their counts
+const { reels } = await vn.listInstagramReels({ username: 'example_user' });
+for (const reel of reels) console.log(reel.views, reel.likes, reel.comments, reel.url);
 ```
 
 For full SDK documentation, see [`vidnavigator/README.md`](./vidnavigator/README.md). What each call costs and the limits that apply are in the [API documentation](https://docs.vidnavigator.com).

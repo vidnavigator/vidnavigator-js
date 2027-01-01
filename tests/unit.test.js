@@ -843,6 +843,7 @@ const YT_COMMENTS_JSON = [
     'searchSnapchat', 'getSnapchatHashtagVideos', 'getSnapchatTopicVideos', 'getSnapchatTrendingVideos',
     'getSnapchatPlaceSnaps', 'getSnapchatProfile', 'getSnapchatVideo',
     'searchFacebook', 'listFacebookPosts', 'getFacebookPost', 'listFacebookComments',
+    'searchInstagram', 'getInstagramProfile', 'listInstagramPosts', 'listInstagramReels', 'getInstagramPost', 'listInstagramComments',
     'searchFiles',
     'getUsage', 'healthCheck',
   ];
@@ -4419,6 +4420,183 @@ async function runFacebookTests() {
   }
 }
 
+// --- Instagram, without AI ---
+async function runInstagramTests() {
+  const client = new sdk.VidNavigatorClient({ apiKey: 'test-key' });
+  const http = makeHttpStub(client);
+  const sent = (path, body) => {
+    const call = http.last();
+    const data = typeof call.data === 'string' ? JSON.parse(call.data) : call.data;
+    assert(call.method === 'POST' && call.url === path, `${path} is posted`);
+    assert(JSON.stringify(data) === JSON.stringify(body), `${path} sends the given fields (${JSON.stringify(data)})`);
+  };
+  const same = (got, wanted, label) => assert(JSON.stringify(got) === JSON.stringify(wanted), label, JSON.stringify(got));
+  const usage = { charges: [{ service_type: 'standard_request', quantity: 1, credits: 0.0001 }], total_credits: 0.0001 };
+  const userUrl = 'https://www.instagram.com/example_user/';
+  const reelUrl = 'https://www.instagram.com/reel/DExample123/';
+  const postUrl = 'https://www.instagram.com/p/DExample456/';
+  // Instagram's lists do not all hold the same details: what is not given is left out of the answer.
+  const popular = {
+    id: '3123456789012345678', shortcode: 'DExample123', url: reelUrl, type: 'reel', caption: 'what a run #football', hashtags: ['football'],
+    thumbnail: 'https://cdn.example.com/cover.jpg', published_at: '2026-11-20T18:30:00Z', views: 48200, likes: 1530, comments: 42,
+    creator: 'example_user', creator_url: userUrl,
+  };
+  const listed = {
+    id: '3123456789012345679', shortcode: 'DExample456', url: postUrl, type: 'carousel', caption: 'two pictures', media_count: 2,
+    published_at_estimated: '2026-12-20T08:00:00Z', creator: 'example_user', creator_url: userUrl,
+  };
+  const listedReel = {
+    id: '3123456789012345678', shortcode: 'DExample123', url: reelUrl, type: 'reel', views: 48200, likes: 1530, comments: 42,
+    published_at_estimated: '2026-11-20T18:25:00Z',
+  };
+
+  // popular reels
+  http.on('POST /instagram/search', [200, { status: 'success', data: { query: 'football', mode: 'popular', posts: [popular], total_found: 1, next_cursor: 'cur-2' }, usage }]);
+  const found = await client.searchInstagram({ query: 'football', include_usage: true });
+  sent('/instagram/search', { query: 'football', include_usage: true, mode: 'popular' });
+  assert(found.query === 'football' && found.mode === 'popular' && found.total_found === 1 && found.next_cursor === 'cur-2', 'searchInstagram query / mode / total_found / next_cursor');
+  assert(found.usage instanceof sdk.UsageBlock && found.usage.total_credits === 0.0001, 'searchInstagram usage');
+  const [reel] = found.posts;
+  assert(reel.published_at instanceof Date && reel.published_at.toISOString() === '2026-11-20T18:30:00.000Z', 'InstagramPost published_at is a Date');
+  assert(reel.published_at_estimated === undefined && !('published_at_estimated' in reel) && !('video_url' in reel), 'InstagramPost: what Instagram does not give stays absent');
+  const { published_at: _date, ...popularRest } = popular;
+  const { published_at: _reelDate, ...reelRest } = reel;
+  same(reelRest, popularRest, 'InstagramPost fields');
+  assert(popular.published_at === '2026-11-20T18:30:00Z', 'the answer of the API is not changed');
+
+  // next pages: the cursor carries the words and the mode
+  http.on('POST /instagram/search', [200, { status: 'success', data: { query: 'football', mode: 'popular', posts: [], total_found: 0, next_cursor: null } }]);
+  const last = await client.searchInstagram({ cursor: 'cur-2', query: undefined });
+  sent('/instagram/search', { cursor: 'cur-2' });
+  assert(last.posts.length === 0 && last.next_cursor === null && last.usage === undefined, 'searchInstagram: the end of the list, no usage when not asked');
+  await client.searchInstagram({ query: 'football', mode: 'popular' });
+  sent('/instagram/search', { query: 'football', mode: 'popular' });
+
+  // a profile, and a private one
+  const profile = {
+    id: '1234567890', username: 'example_user', url: userUrl, display_name: 'Example User', bio: 'Example bio',
+    links: [{ title: 'My website', url: 'https://www.example.com' }, { url: 'https://www.example.com/shop' }],
+    followers: 48200, following: 310, verified: true, private: false, profile_picture: 'https://cdn.example.com/picture.jpg',
+    highlights: [{ id: '17900000000000000', title: 'Matches', url: 'https://www.instagram.com/stories/highlights/17900000000000000/', thumbnail: 'https://cdn.example.com/highlight.jpg' }],
+  };
+  http.on('POST /instagram/profile', [200, { status: 'success', data: { profile }, usage }]);
+  const who = await client.getInstagramProfile({ username: 'example_user', include_usage: true });
+  sent('/instagram/profile', { username: 'example_user', include_usage: true });
+  same(who.profile, profile, 'getInstagramProfile profile');
+  assert(who.usage instanceof sdk.UsageBlock, 'getInstagramProfile usage');
+  http.on('POST /instagram/profile', [200, { status: 'success', data: { profile: { username: 'example_user', url: userUrl, private: true } } }]);
+  const hidden = await client.getInstagramProfile({ username: userUrl });
+  sent('/instagram/profile', { username: userUrl });
+  assert(hidden.profile.private === true && hidden.profile.followers === undefined && hidden.usage === undefined, 'getInstagramProfile: a private profile');
+
+  // the posts of a profile
+  http.on('POST /instagram/posts', [200, { status: 'success', data: { username: 'example_user', posts: [listed], total_found: 1, next_cursor: 'cur-2' }, usage }]);
+  const posts = await client.listInstagramPosts({ username: '@example_user', include_usage: true });
+  sent('/instagram/posts', { username: '@example_user', include_usage: true });
+  assert(posts.username === 'example_user' && posts.total_found === 1 && posts.next_cursor === 'cur-2' && posts.usage instanceof sdk.UsageBlock, 'listInstagramPosts result and usage');
+  assert(posts.posts[0].published_at_estimated instanceof Date && posts.posts[0].published_at_estimated.toISOString() === '2026-12-20T08:00:00.000Z', 'InstagramPost published_at_estimated is a Date');
+  assert(posts.posts[0].type === 'carousel' && posts.posts[0].media_count === 2 && posts.posts[0].published_at === undefined, 'listInstagramPosts post');
+  await client.listInstagramPosts({ cursor: 'cur-2' });
+  sent('/instagram/posts', { cursor: 'cur-2' });
+
+  // its reels
+  http.on('POST /instagram/reels', [200, { status: 'success', data: { username: 'example_user', reels: [listedReel], total_found: 1, next_cursor: null }, usage }]);
+  const reels = await client.listInstagramReels({ username: 'example_user', include_usage: true });
+  sent('/instagram/reels', { username: 'example_user', include_usage: true });
+  assert(reels.username === 'example_user' && reels.total_found === 1 && reels.next_cursor === null && reels.usage instanceof sdk.UsageBlock, 'listInstagramReels result and usage');
+  same([reels.reels[0].views, reels.reels[0].likes, reels.reels[0].comments], [48200, 1530, 42], 'listInstagramReels counts');
+  assert(reels.reels[0].published_at_estimated instanceof Date && reels.reels[0].caption === undefined, 'listInstagramReels: an estimated date, no caption');
+  await client.listInstagramReels({ cursor: 'cur-3' });
+  sent('/instagram/reels', { cursor: 'cur-3' });
+
+  // one post: a carousel
+  const media = [
+    { type: 'photo', thumbnail: 'https://cdn.example.com/1.jpg', width: 1080, height: 1350 },
+    { type: 'video', thumbnail: 'https://cdn.example.com/2.jpg', video_url: 'https://cdn.example.com/2.mp4', duration: 12, width: 1080, height: 1350 },
+  ];
+  http.on('POST /instagram/post', [200, { status: 'success', data: { post: {
+    id: listed.id, shortcode: listed.shortcode, url: postUrl, type: 'carousel', published_at: '2026-12-20T08:04:00Z', likes: 77, comments: 3, media_count: 2, media,
+  } }, usage }]);
+  const one = await client.getInstagramPost({ url: postUrl, include_usage: true });
+  sent('/instagram/post', { url: postUrl, include_usage: true });
+  assert(one.post.published_at instanceof Date && one.post.likes === 77 && one.post.views === undefined && one.usage instanceof sdk.UsageBlock, 'getInstagramPost result and usage');
+  same(one.post.media, media, 'getInstagramPost: the photos and videos of a carousel');
+
+  // comments
+  const comment = {
+    id: '18000000000000001', text: 'Great run', published_at: '2026-11-20T19:05:00Z', likes: 3, author: 'example_fan',
+    author_url: 'https://www.instagram.com/example_fan/', author_verified: false,
+  };
+  const gif = { id: '18000000000000002', text: '', gif_url: 'https://cdn.example.com/run.gif' };
+  const commented = { id: popular.id, shortcode: popular.shortcode, url: reelUrl };
+  http.on('POST /instagram/comments', [200, { status: 'success', data: { post: commented, comments: [comment, gif], total_found: 2, next_cursor: 'cur-2' }, usage }]);
+  const thread = await client.listInstagramComments({ url: reelUrl, include_usage: true });
+  sent('/instagram/comments', { url: reelUrl, include_usage: true });
+  same(thread.post, commented, 'listInstagramComments post');
+  assert(thread.total_found === 2 && thread.next_cursor === 'cur-2' && thread.usage instanceof sdk.UsageBlock, 'listInstagramComments total_found, next_cursor and usage');
+  assert(thread.comments[0].published_at instanceof Date && thread.comments[0].published_at.toISOString() === '2026-11-20T19:05:00.000Z', 'InstagramComment published_at is a Date');
+  assert(thread.comments[0].text === 'Great run' && thread.comments[0].likes === 3 && thread.comments[0].author === 'example_fan' && thread.comments[0].author_verified === false, 'InstagramComment fields');
+  same(thread.comments[1], gif, 'InstagramComment: what Instagram does not give stays absent');
+  await client.listInstagramComments({ cursor: 'cur-2' });
+  sent('/instagram/comments', { cursor: 'cur-2' });
+
+  // a list needs its first field or a cursor: checked before anything is sent
+  const calls = http.calls.length;
+  for (const [name, call, first] of [
+    ['searchInstagram({})', () => client.searchInstagram({}), 'query'],
+    ['searchInstagram({ query: " " })', () => client.searchInstagram({ query: ' ' }), 'query'],
+    ['listInstagramPosts()', () => client.listInstagramPosts(), 'username'],
+    ['listInstagramReels({ include_usage })', () => client.listInstagramReels({ include_usage: true }), 'username'],
+    ['listInstagramComments({ cursor: null })', () => client.listInstagramComments({ cursor: null }), 'url'],
+  ]) {
+    const e = await call().then(() => null, (err) => err);
+    assert(e instanceof sdk.VidNavigatorError && e.status_code === undefined && e.message === `Pass ${first}, or the cursor of a previous call`, `${name} throws before anything is sent`, e && e.message);
+  }
+  assert(http.calls.length === calls, 'nothing was sent');
+
+  // errors
+  const error = (code) => ({ status: 'error', error: code, error_code: code, message: 'No.' });
+  for (const [path, call, status, code, Cls] of [
+    ['/instagram/search', () => client.searchInstagram({ query: 'a' }), 400, 'invalid_parameter', sdk.BadRequestError],
+    ['/instagram/search', () => client.searchInstagram({ cursor: 'nope' }), 400, 'invalid_cursor', sdk.BadRequestError],
+    ['/instagram/search', () => client.searchInstagram({ query: 'a' }), 402, 'insufficient_credits', sdk.InsufficientCreditsError],
+    ['/instagram/search', () => client.searchInstagram({ query: 'a' }), 502, 'instagram_unavailable', sdk.ServerError],
+    ['/instagram/profile', () => client.getInstagramProfile({ username: 'example_user' }), 404, 'profile_not_found', sdk.NotFoundError],
+    ['/instagram/profile', () => client.getInstagramProfile({ username: '' }), 400, 'missing_parameter', sdk.BadRequestError],
+    ['/instagram/posts', () => client.listInstagramPosts({ username: 'example_user' }), 403, 'profile_private', sdk.AccessDeniedError],
+    ['/instagram/posts', () => client.listInstagramPosts({ username: 'example_user' }), 404, 'profile_not_found', sdk.NotFoundError],
+    ['/instagram/reels', () => client.listInstagramReels({ username: 'example_user' }), 403, 'profile_private', sdk.AccessDeniedError],
+    ['/instagram/reels', () => client.listInstagramReels({ username: 'example_user' }), 502, 'instagram_unavailable', sdk.ServerError],
+    ['/instagram/post', () => client.getInstagramPost({ url: userUrl }), 400, 'invalid_url', sdk.BadRequestError],
+    ['/instagram/post', () => client.getInstagramPost({ url: postUrl }), 404, 'post_not_found', sdk.NotFoundError],
+    ['/instagram/comments', () => client.listInstagramComments({ url: postUrl }), 404, 'post_not_found', sdk.NotFoundError],
+    ['/instagram/comments', () => client.listInstagramComments({ url: postUrl }), 502, 'instagram_unavailable', sdk.ServerError],
+  ]) {
+    http.on(`POST ${path}`, [status, error(code)]);
+    const e = await call().then(() => null, (err) => err);
+    assert(e instanceof Cls && e.status_code === status && e.error_code === code, `${path} ${status} ${code} throws ${Cls.name}`, e && `${e.name}: ${e.status_code} ${e.error_code}`);
+  }
+
+  // a shorter timeout is raised to 90 s, never lowered
+  {
+    const seen = [];
+    const real = new sdk.VidNavigatorClient({ apiKey: 'k', axiosConfig: { timeout: 30000 } });
+    real.client.request = async (config) => {
+      seen.push(config.timeout);
+      return { data: { status: 'success', data: { profile: {}, post: {}, posts: [], reels: [], comments: [], next_cursor: null } } };
+    };
+    await real.searchInstagram({ query: 'q' });
+    await real.getInstagramProfile({ username: 'example_user' });
+    await real.listInstagramPosts({ username: 'example_user' });
+    await real.listInstagramReels({ username: 'example_user' });
+    await real.getInstagramPost({ url: postUrl });
+    await real.listInstagramComments({ url: postUrl });
+    real.client.defaults.timeout = 300000;
+    await real.searchInstagram({ query: 'q' });
+    same(seen, [90000, 90000, 90000, 90000, 90000, 90000, 300000], 'Instagram timeout raised to 90 s, never lowered');
+  }
+}
+
 async function runUsageTests() {
   const client = new sdk.VidNavigatorClient({ apiKey: 'test-key' });
   client.request = async (method, url) => {
@@ -4453,6 +4631,7 @@ runClientMethodTests()
   .then(runYouTubeLiveInfoTests)
   .then(runSnapchatTests)
   .then(runFacebookTests)
+  .then(runInstagramTests)
   .then(() => process.exit(summary()))
   .catch((e) => {
     fail('client method tests', e.stack || e.message);
