@@ -18,6 +18,7 @@ The official JavaScript/TypeScript SDK for the [VidNavigator Developer API](http
 - **YouTube live info** — check one YouTube live or channel right away: live, scheduled or ended, its viewers and likes, and the latest messages of its chat.
 - **Snapchat, without AI** — search Snapchat by keyword and country, read a hashtag's or a topic's Spotlight videos, a country's trending feed, the latest snaps at a place, a public profile with its story and highlights, or one Spotlight video.
 - **Facebook, without AI**: search public posts by keyword, list the posts of a page, a public profile or a public group, get one post with its counts, or read a post's comments and their replies.
+- **Instagram, without AI**: get a profile, list its posts or its reels with their views, get one post, read its comments, or find the popular reels of a keyword.
 - **TikTok and YouTube LIVE transcription in real time**: what is said in a TikTok LIVE room or a YouTube live, sentence by sentence as it is said, over one event stream, by polling or by webhook.
 - **TikTok and YouTube LIVE watch in real time**: what a TikTok LIVE room or a YouTube live shows, scene by scene while it is on air, with the text readable on screen.
 - **Instagram carousel support** — select a specific video by index, or transcribe every video in a carousel post with one call.
@@ -1337,6 +1338,56 @@ if (video?.url) {
 - Billing of `getFacebookPost` and `listFacebookComments`: 1 `standard_request` per post, and 1 per 30 comments returned, at least 1 per call and per 10 pages read (the replies of one comment are a page). Some of these calls are billed in `residential_request` instead, with the same count; `include_usage` shows which.
 - Each page read with `next_cursor` is a call of its own, billed the same way. A call that fails is not charged, a 404 or a 502 included.
 
+### 10i. Instagram: profile, posts, reels, one post, comments, popular reels (sync)
+
+Six calls read Instagram's public content in one request, no job and no AI. Each takes one object and accepts `include_usage`. `username` is the username, `@username` or the address of the profile.
+
+```ts
+// A profile: name, bio, links, followers
+const { profile } = await vn.getInstagramProfile({ username: 'example_user' });
+console.log(profile.display_name, profile.followers, profile.private);
+
+// Its reels, the latest first, 12 per call, page by page
+let page = await vn.listInstagramReels({ username: 'example_user' });
+const reels = [...page.reels];
+while (page.next_cursor && reels.length < 50) {
+  page = await vn.listInstagramReels({ cursor: page.next_cursor }); // the profile travels in the cursor
+  reels.push(...page.reels);
+}
+for (const reel of reels) console.log(reel.published_at_estimated, reel.views, reel.likes, reel.url);
+
+// Its photos, carousels, videos and reels, with their captions
+const { posts } = await vn.listInstagramPosts({ username: 'example_user' });
+
+// One post: exact date, likes, and each photo and video of a carousel
+const { post } = await vn.getInstagramPost({ url: 'https://www.instagram.com/p/DExample123/' });
+console.log(post.published_at, post.likes, post.caption, post.media);
+
+// Its comments
+const { comments } = await vn.listInstagramComments({ url: post.url });
+for (const comment of comments) console.log(comment.author, comment.likes, comment.text);
+
+// What a reel says
+const { transcript } = await vn.transcribe(reels[0].url);
+
+// The popular reels of a keyword
+const popular = await vn.searchInstagram({ query: 'football' });
+for (const reel of popular.posts) console.log(reel.views, reel.creator, reel.caption);
+```
+
+- `getInstagramProfile({ username })` returns `{ profile }`. A private profile is given too, with `private: true`. The number of posts of a profile is not available. No profile at this username: `NotFoundError` (`'profile_not_found'`).
+- `listInstagramReels({ username, cursor? })` returns `{ username, reels, total_found, next_cursor }`, with the `views`, `likes` and `comments` of each reel, but not its caption or its length.
+- `listInstagramPosts({ username, cursor? })` returns `{ username, posts, total_found, next_cursor }`, the pinned posts first, then the latest ones, with their `caption` and `hashtags`, but no views, likes or comments.
+- `getInstagramPost({ url })` returns `{ post }` with its caption, exact date, likes and number of comments, the address of its video file and the `media` of a carousel, but not its views. No public post at this address: `NotFoundError` (`'post_not_found'`).
+- `listInstagramComments({ url, cursor? })` returns `{ post, comments, total_found, next_cursor }`, up to 24 comments per call, in Instagram's order. The replies to a comment are not available. Instagram counts them, and the comments it hides, in the number of comments of a post: a whole list can hold fewer.
+- `searchInstagram({ query, cursor? })` returns `{ query, mode, posts, total_found, next_cursor }`, up to 24 reels per call. It is a short list, usually fewer than 100 reels in all, rarely recent, and empty for many keywords. To follow what is published now, list the reels of the creators you follow.
+- **Dates:** `published_at` is exact. `published_at_estimated`, in the two lists of a profile, is an estimate: usually a few minutes before the real date, and hours or days before for a post prepared in advance. Both are a `Date`.
+- **Next page:** send `next_cursor` back as `cursor`; `null` is the end. A list without its `query`, `username` or `url` and without `cursor` throws before anything is sent.
+- A field Instagram does not give is absent. `thumbnail`, `video_url` and `profile_picture` stop working after a while: use them soon after the call, and keep the `url` of the post.
+- **Duration:** a shorter `axiosConfig.timeout` is raised to 90 seconds for these calls, never lowered.
+- Other errors: `AccessDeniedError` (`'profile_private'`) for the posts or the reels of a private profile; `BadRequestError` (`'invalid_parameter'`, `'invalid_url'`, `'invalid_cursor'`); `ServerError` (`'instagram_unavailable'`, 502) when Instagram does not answer: retry in a few minutes.
+- **Billing:** one request per call. `listInstagramComments` is billed 1 `residential_request`; the five others 1 `standard_request`, or 1 `residential_request` for some calls: `include_usage` shows which. A call that fails is not charged, except the posts or the reels of a private profile, billed one request.
+
 ### 11. Organize files with namespaces
 
 ```ts
@@ -1571,6 +1622,12 @@ With `include_scenes: true`, the `TweetStatement` also has `frames_analyzed`, an
 | `listFacebookPosts(payload)` | The posts of a page, a public profile or a public group, newest first (`POST /v1/facebook/posts`). Options: `max_results`, `after_datetime`, `before_datetime`, `cursor`. Returns `{ source, posts, total_found, next_cursor, usage? }` |
 | `getFacebookPost(payload)` | One public post, with its counts (`POST /v1/facebook/post`). Returns `{ post, usage? }` |
 | `listFacebookComments(payload)` | The comments of a post and their replies (`POST /v1/facebook/comments`). Options: `sort`, `include_replies`, `max_results`, `cursor`. Returns `{ post, sort, comments, total_found, next_cursor, usage? }` |
+| `getInstagramProfile(payload)` | An Instagram profile, without AI (`POST /v1/instagram/profile`). Returns `{ profile, usage? }` |
+| `listInstagramPosts(payload)` | The posts of a public profile, its pinned ones first, 12 per call (`POST /v1/instagram/posts`). Option: `cursor`. Returns `{ username, posts, total_found, next_cursor, usage? }` |
+| `listInstagramReels(payload)` | The reels of a public profile, the latest first, 12 per call, with their counts (`POST /v1/instagram/reels`). Option: `cursor`. Returns `{ username, reels, total_found, next_cursor, usage? }` |
+| `getInstagramPost(payload)` | One public post or reel (`POST /v1/instagram/post`). Returns `{ post, usage? }` |
+| `listInstagramComments(payload)` | The comments of a post or a reel (`POST /v1/instagram/comments`). Option: `cursor`. Returns `{ post, comments, total_found, next_cursor, usage? }` |
+| `searchInstagram(payload)` | The popular reels of a keyword (`POST /v1/instagram/search`). Option: `cursor`. Returns `{ query, mode, posts, total_found, next_cursor, usage? }` |
 | `searchFiles(payload)` | Semantic search across uploaded files, with optional `namespace_ids` scope |
 
 **`searchYouTube` options:** `analyze` (`false` or left out: YouTube's own results; `true`: each video found also analysed), and the `listYouTubeSearch` options below, the same with or without `analyze`. With `analyze: true`, `max_results` is also capped by your plan's limit, `focus: 'relevance'` puts the best matches first and `focus: 'popularity'` the videos that answer the query, most viewed first, and `purpose` sets what the analysis looks for (`'standard'` (default) \| `'support'` \| `'oppose'` \| `'example'` \| `'explain'` \| `'illustrate'`; without `analyze: true`, it throws before anything is sent).
@@ -1622,8 +1679,8 @@ try {
 | `AuthenticationError` | 401 | Invalid or missing API key |
 | `PaymentRequiredError` | 402 | Any 402. Its two subclasses, `InsufficientCreditsError` and `StorageQuotaExceededError`, say which one |
 | `InsufficientCreditsError` | 402 | Not enough credits (`insufficient_credits`), at job submit or while a job runs. Extends `PaymentRequiredError` |
-| `AccessDeniedError` | 403 | Insufficient permissions |
-| `NotFoundError` | 404 | Resource does not exist, a job's `task_id` is unknown or expired (`task_not_found`), or there is no YouTube channel at that address (`channel_not_found`), or no such YouTube live or TikTok LIVE room (`live_not_found`), or no such Snapchat hashtag, topic, place, profile or video (`hashtag_not_found`, `topic_not_found`, `place_not_found`, `profile_not_found`, `video_not_found`), or no public Facebook page, profile, group or post at that address (`source_not_found`, `post_not_found`), or a Facebook page, profile or group whose posts are not public (`source_not_public`) |
+| `AccessDeniedError` | 403 | Insufficient permissions, or the posts and reels of a private Instagram profile (`profile_private`) |
+| `NotFoundError` | 404 | Resource does not exist, a job's `task_id` is unknown or expired (`task_not_found`), or there is no YouTube channel at that address (`channel_not_found`), or no such YouTube live or TikTok LIVE room (`live_not_found`), or no such Snapchat hashtag, topic, place, profile or video (`hashtag_not_found`, `topic_not_found`, `place_not_found`, `profile_not_found`, `video_not_found`), or no public Facebook page, profile, group or post at that address (`source_not_found`, `post_not_found`), or a Facebook page, profile or group whose posts are not public (`source_not_public`), or no Instagram profile or post there (`profile_not_found`, `post_not_found`) |
 | `ScenesNotAvailableError` | 409 | `include_scenes` was asked on an uploaded file that has no scenes to read (`scenes_not_available`). Has `scenes_status` (`'none'`, `'processing'` or `'failed'`) and, when failed, `scenes_error` |
 | `StorageQuotaExceededError` | 402 | The storage of the plan is full (`storage_quota_exceeded`, on upload). A `PaymentRequiredError`, from 3.0.2 |
 | `RateLimitExceededError` | 429 | Too many requests (`rate_limit_exceeded`): see the [rate limits](https://docs.vidnavigator.com/api-reference/rate-limiting) |
@@ -1631,7 +1688,7 @@ try {
 | `TooManyActiveSessionsError` | 429 | A LIVE transcription or a LIVE watch could not start: your organization's limit of LIVEs transcribed, or watched, at once, TikTok and YouTube together, is reached (`too_many_active_sessions`). Not a `RateLimitExceededError`: stop a session or wait for one to end |
 | `LiveEndedError` | 409 | A LIVE transcription or a LIVE watch could not start: the LIVE is not on air, or the YouTube video is not live now (`live_ended`) |
 | `GeoRestrictedError` | 451 | Content unavailable in your region |
-| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a YouTube list or `getYouTubeLiveInfo` call (`youtube_unavailable`, 502), or did not serve a live, its sound or its picture (`live_unavailable`, 502), or Snapchat did not answer a Snapchat call (`snapchat_unavailable`, 502), or Facebook did not answer a Facebook call (`facebook_unavailable`, 502): retry later |
+| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a YouTube list or `getYouTubeLiveInfo` call (`youtube_unavailable`, 502), or did not serve a live, its sound or its picture (`live_unavailable`, 502), or Snapchat did not answer a Snapchat call (`snapchat_unavailable`, 502), or Facebook did not answer a Facebook call (`facebook_unavailable`, 502), or Instagram did not answer an Instagram call (`instagram_unavailable`, 502): retry later |
 | `SystemOverloadError` | 503 | Temporary overload (has `retry_after_seconds`) |
 | `TaskTimeoutError` | - | Waiting for a job took longer than `timeoutMs`. Has `task_id`; the job keeps running, so `resume(task_id)` it |
 | `WebhookSignatureError` | - | `constructWebhookEvent()` got a missing, invalid, or expired signature |
@@ -1660,6 +1717,8 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `FacebookPost` | A public Facebook post, from the Facebook calls: `id`, `url`, `text`, `published_at` as a `Date`, `author`, `group`, `views`, `likes`, `comments`, `shares`, `reactions`, `attachments`, `shared_post`. Fields Facebook does not give are `null` |
 | `FacebookComment` | A comment or a reply, from `listFacebookComments`: `id`, `url`, `text`, `published_at` as a `Date`, `language`, `author`, `likes`, `reactions`, `replies`, `depth`, `parent_id`, `attachments`. Fields Facebook does not give are `null` |
 | `FacebookAuthor`, `FacebookReactions`, `FacebookAttachment`, `FacebookSharedPost`, `FacebookGroup`, `FacebookSource` | Who wrote a post or a comment, its reactions by type, a photo, video or link, the post it shares, its group, and the page, profile or group of a list, as described in [Facebook](#10h-facebook-search-posts-of-a-page-or-group-one-post-comments-sync) |
+| `InstagramPost` | A public Instagram post or reel: `shortcode`, `url`, `type` (`'reel'`, `'video'`, `'photo'` or `'carousel'`), and, when Instagram gives them, `id`, `caption`, `hashtags`, `thumbnail`, `video_url`, `duration`, `media_count`, `media`, `published_at` or `published_at_estimated` as a `Date`, `views`, `likes`, `comments`, `shares`, `creator` and its details, `width`, `height` |
+| `InstagramProfile`, `InstagramComment`, `InstagramMedia`, `InstagramLink`, `InstagramHighlight` | A profile, a comment, a photo or video of a carousel, a link of a bio, and stories kept on a profile |
 | `FileSearchResult` | Extends `FileInfo` with `relevance_score`, `query_answer`, timestamps, signed URL |
 | `UsageData` | Account-level usage from `getUsage()`: credits info, per-service activity counts, storage metrics, subscription details |
 | `UsageBlock` | Per-call usage returned when `include_usage: true`: `charges[]`, `total_credits`, `credits_remaining_after`, `waived`, plus `charge_for(service_type)` and `analysis_tokens` accessors |
@@ -1695,6 +1754,8 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 
 - **[Transcripts in another language](#2a-translate-a-transcript):** `getTranscript({ video_url, translate_to: 'fr' })` and `transcribe({ video_url, translate_to: 'fr' })` also return the transcript in the language you choose, among 45, in `translation`: one segment for each segment, with the same times and `speaker`. `transcript` does not change. Also on `transcribe.submit()`, on `transcribeVideo()`, and on each video of a carousel.
 - **`translation_error`** (`error`, `message`), when the transcript could not be translated: the rest of the result is complete. New types: `TranscriptTranslation`, `TranslationError`.
+- **[Instagram](#10i-instagram-profile-posts-reels-one-post-comments-popular-reels-sync):** six calls, without a job and without AI: `getInstagramProfile()`, `listInstagramReels()` (with views, likes and comments), `listInstagramPosts()`, `getInstagramPost()`, `listInstagramComments()` and `searchInstagram()` (the popular reels of a keyword). The `url` of a reel goes to `transcribe()`, `watch()` or `extractVideo()`.
+- `AccessDeniedError` also covers `profile_private`, `NotFoundError` covers `profile_not_found` and `post_not_found` for Instagram, and `ServerError` `instagram_unavailable` (502).
 - **Direct links to files:** `video_url` also takes a direct link to a public audio or video file, such as `https://example.com/recordings/meeting.mp4`, in `transcribe` and `extractVideo`, and to a video file in `watch`. This comes from the API: earlier versions of the SDK can use it too.
 - `openapi.json`: the current one.
 
