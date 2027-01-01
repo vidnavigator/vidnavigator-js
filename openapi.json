@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "VidNavigator Developer API",
-    "description": "The VidNavigator Developer API provides programmatic access to video analysis, transcription, and search capabilities.\n\nEvery date in an answer is ISO 8601 in UTC, to the millisecond: `2026-11-23T00:06:04.123Z`.\n\n## Authentication\nAll endpoints require API key authentication via the `X-API-Key` header:\n```\nX-API-Key: YOUR_API_KEY\n```\n\n## Rate Limits\nRequests are rate limited. Past the limit the API answers `429 rate_limit_exceeded` with a `Retry-After` header: wait that many seconds before the next call. Current limits: https://docs.vidnavigator.com/api-reference/rate-limiting\n\n## Pricing\nWhat each operation consumes in credits: https://docs.vidnavigator.com/api-reference/usage-costs\n\n## Long videos and async jobs\nThe endpoints that transcribe a video or read its picture (`/transcribe`, `/extract` with `transcribe=true`, `/tweet/statement`, `/watch`) run for as long as the media is long. A synchronous request holds the HTTP connection open for the whole download and transcription, which is reliable for short clips and not for long ones \u2014 clients, load balancers and marketplace gateways all time out.\n\n**For media longer than ~10 minutes, use the async twin of the endpoint:**\n\n| Synchronous | Async submit | Poll |\n|---|---|---|\n| `POST /transcribe` | `POST /transcribe/async` | `GET /transcribe/{task_id}` |\n| `POST /extract` | `POST /extract/async` | `GET /extract/{task_id}` |\n| `POST /tweet/statement` | `POST /tweet/statement/async` | `GET /tweet/statement/{task_id}` |\n| `POST /watch` | `POST /watch/async` | `GET /watch/{task_id}` |\n\nThe async endpoint returns `202` with a `task_id` immediately. Poll the `check_status_url` until `task_status` is `completed` or `failed`; results are retained for 1 hour after the job finishes. Polling is free.\n\nThe synchronous endpoints enforce a **10-minute** limit, rejecting longer media with `video_too_long` (HTTP 400).\n\nPast ten minutes a single HTTP connection is not a reliable way to deliver a transcription, so send long media to the async endpoints. They take videos of any length, except `POST /watch/async`, which takes up to 2 hours (any length for YouTube). See https://docs.vidnavigator.com/guides/async-jobs.\n\n## Webhooks\nRather than polling, an async job can call you back. Pass `webhook_url` on the submit request, or configure an account-level default in Studio \u2192 API; the per-request value wins, and passing `\"webhook_url\": \"\"` opts a single job out of the default.\n\nDeliveries are signed with HMAC-SHA256 in the `X-VidNavigator-Signature` header (`t=<unix_ts>,v1=<hex>`, computed over `\"{t}.{raw_body}\"` using your signing secret). Delivery is at-least-once and best effort \u2014 five attempts backing off over ~13 minutes \u2014 so make your receiver idempotent on `X-VidNavigator-Delivery` and treat polling as the source of truth.\n\n**Auto-disable:** an account-level default endpoint that fails 20 deliveries in a row over more than 72 hours is switched off automatically, and the owner is notified in Studio. Both conditions must hold, so a busy afternoon of failures will not disable a healthy endpoint and neither will two failures a week apart; a single successful delivery resets the run. While disabled, jobs still run and results are still available by polling \u2014 only the callback stops. Re-enable it in Studio \u2192 API once the receiver is fixed. A per-request `webhook_url` is never auto-disabled, because it is not stored. Full contract: https://docs.vidnavigator.com/webhooks\n\n## Error Handling\nThe API uses standard HTTP status codes and returns error responses in JSON format:\n```json\n{\n  \"status\": \"error\",\n  \"error\": \"error_type\",\n  \"message\": \"Human readable error message\"\n}\n```\nActionable errors also carry a `docs_url`. Error reference: https://docs.vidnavigator.com/api-reference/errors",
+    "description": "The VidNavigator Developer API provides programmatic access to video analysis, transcription, and search capabilities.\n\nEvery date in an answer is ISO 8601 in UTC, to the millisecond: `2026-11-23T00:06:04.123Z`.\n\n## Authentication\nAll endpoints require API key authentication via the `X-API-Key` header:\n```\nX-API-Key: YOUR_API_KEY\n```\n\n## Rate Limits\nRequests are rate limited. Past the limit the API answers `429 rate_limit_exceeded` with a `Retry-After` header: wait that many seconds before the next call. Current limits: https://docs.vidnavigator.com/api-reference/rate-limiting\n\n## Pricing\nWhat each operation consumes in credits: https://docs.vidnavigator.com/api-reference/usage-costs\n\n## Long videos and async jobs\nThe endpoints that transcribe a video or read its picture (`/transcribe`, `/extract` with `transcribe=true`, `/tweet/statement`, `/watch`) run for as long as the media is long. A synchronous request holds the HTTP connection open until the result is ready, which is reliable for short clips and not for long ones \u2014 clients, load balancers and marketplace gateways all time out.\n\n**For media longer than ~10 minutes, use the async twin of the endpoint:**\n\n| Synchronous | Async submit | Poll |\n|---|---|---|\n| `POST /transcribe` | `POST /transcribe/async` | `GET /transcribe/{task_id}` |\n| `POST /extract` | `POST /extract/async` | `GET /extract/{task_id}` |\n| `POST /tweet/statement` | `POST /tweet/statement/async` | `GET /tweet/statement/{task_id}` |\n| `POST /watch` | `POST /watch/async` | `GET /watch/{task_id}` |\n\nThe async endpoint returns `202` with a `task_id` immediately. Poll the `check_status_url` until `task_status` is `completed` or `failed`; results are retained for 1 hour after the job finishes. Polling is free.\n\nThe synchronous endpoints enforce a **10-minute** limit, rejecting longer media with `video_too_long` (HTTP 400).\n\nPast ten minutes a single HTTP connection is not a reliable way to deliver a transcription, so send long media to the async endpoints. They take videos of any length, except `POST /watch/async`, which takes up to 2 hours (any length for YouTube). See https://docs.vidnavigator.com/guides/async-jobs.\n\n## Webhooks\nRather than polling, an async job can call you back. Pass `webhook_url` on the submit request, or configure an account-level default in Studio \u2192 API; the per-request value wins, and passing `\"webhook_url\": \"\"` opts a single job out of the default.\n\nDeliveries are signed with HMAC-SHA256 in the `X-VidNavigator-Signature` header (`t=<unix_ts>,v1=<hex>`, computed over `\"{t}.{raw_body}\"` using your signing secret). Delivery is at-least-once and best effort \u2014 five attempts backing off over ~13 minutes \u2014 so make your receiver idempotent on `X-VidNavigator-Delivery` and treat polling as the source of truth.\n\n**Auto-disable:** an account-level default endpoint that fails 20 deliveries in a row over more than 72 hours is switched off automatically, and the owner is notified in Studio. Both conditions must hold, so a busy afternoon of failures will not disable a healthy endpoint and neither will two failures a week apart; a single successful delivery resets the run. While disabled, jobs still run and results are still available by polling \u2014 only the callback stops. Re-enable it in Studio \u2192 API once the receiver is fixed. A per-request `webhook_url` is never auto-disabled, because it is not stored. Full contract: https://docs.vidnavigator.com/webhooks\n\n## Error Handling\nThe API uses standard HTTP status codes and returns error responses in JSON format:\n```json\n{\n  \"status\": \"error\",\n  \"error\": \"error_type\",\n  \"message\": \"Human readable error message\"\n}\n```\nActionable errors also carry a `docs_url`. Error reference: https://docs.vidnavigator.com/api-reference/errors",
     "version": "1.0.0",
     "contact": {
       "name": "VidNavigator Support",
@@ -29,7 +29,7 @@
     "/transcript": {
       "post": {
         "summary": "Get transcript for any supported video",
-        "description": "Extract transcript from any supported online video (YouTube, Vimeo, Twitter/X, TikTok, Facebook, Dailymotion, Loom, Snapchat, etc.) with optional language selection. The endpoint auto-detects the platform from the URL and routes internally.\n\n**Note:** for Instagram videos, use `/transcribe` instead (speech-to-text).\n\nOptions:\n- `transcript_text=true`: Returns the transcript as a single plain-text string instead of an array of segments.\n- `metadata_only=true`: Returns only video metadata (no transcript).\n- `fallback_to_metadata=true`: If transcript is unavailable, returns video metadata with an empty transcript instead of a 404 error (ignored when `metadata_only=true`).\n\nSet `include_usage=true` to receive the `usage` block in the response.",
+        "description": "Extract transcript from any supported online video (YouTube, Vimeo, Twitter/X, TikTok, Facebook, Dailymotion, Loom, Rumble, Snapchat, etc.) with optional language selection. The endpoint auto-detects the platform from the URL and routes internally.\n\n**Note:** for Instagram videos, use `/transcribe` instead (speech-to-text). Use `/transcribe` too for a direct link to an audio or video file: a file has no captions to return.\n\nOptions:\n- `transcript_text=true`: Returns the transcript as a single plain-text string instead of an array of segments.\n- `translate_to=fr`: Also returns the transcript in another language, as `translation`.\n- `metadata_only=true`: Returns only video metadata (no transcript).\n- `fallback_to_metadata=true`: If transcript is unavailable, returns video metadata with an empty transcript instead of a 404 error (ignored when `metadata_only=true`).\n\nSet `include_usage=true` to receive the `usage` block in the response.",
         "operationId": "getTranscript",
         "tags": [
           "Transcripts"
@@ -72,6 +72,11 @@
                     "default": false,
                     "description": "When true, returns the transcript as a single plain-text string instead of an array of segments."
                   },
+                  "translate_to": {
+                    "type": "string",
+                    "description": "Also return the transcript in this language, as `translation` next to `transcript`, which stays as it is. ISO2 code of the language, one of: `ar`, `bg`, `bn`, `ca`, `cs`, `da`, `de`, `el`, `en`, `es`, `fa`, `fi`, `fr`, `gu`, `he`, `hi`, `hr`, `hu`, `id`, `it`, `ja`, `kn`, `ko`, `ml`, `mr`, `ms`, `nl`, `no`, `pa`, `pl`, `pt`, `ro`, `ru`, `sk`, `sv`, `sw`, `ta`, `te`, `th`, `tl`, `tr`, `uk`, `ur`, `vi`, `zh`. Ignored when `metadata_only` is true.",
+                    "example": "fr"
+                  },
                   "include_usage": {
                     "type": "boolean",
                     "default": false,
@@ -104,6 +109,12 @@
                         },
                         "transcript": {
                           "$ref": "#/components/schemas/TranscriptOutput"
+                        },
+                        "translation": {
+                          "$ref": "#/components/schemas/TranscriptTranslation"
+                        },
+                        "translation_error": {
+                          "$ref": "#/components/schemas/TranslationError"
                         }
                       }
                     },
@@ -116,7 +127,7 @@
             }
           },
           "400": {
-            "description": "Invalid request: no body (`request_body_required`), no `video_url` (`missing_parameter`), a URL this endpoint does not read (`wrong_endpoint`, `invalid_platform`, `unsupported_platform`), a URL of several videos, such as a channel, a playlist or a search page, instead of one video (`unsupported_url`), or a `language` that is not a 2-letter ISO code (`invalid_language`).",
+            "description": "Invalid request: no body (`request_body_required`), no `video_url` (`missing_parameter`), a URL this endpoint does not read (`wrong_endpoint`, `invalid_platform`, `unsupported_platform`), a URL of several videos, such as a channel, a playlist or a search page, instead of one video (`unsupported_url`), a `language` that is not a 2-letter ISO code (`invalid_language`), or a `translate_to` that is not one of the languages listed (`invalid_translate_to`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -137,7 +148,8 @@
                         "invalid_platform",
                         "unsupported_platform",
                         "unsupported_url",
-                        "invalid_language"
+                        "invalid_language",
+                        "invalid_translate_to"
                       ]
                     },
                     "error_code": {
@@ -182,7 +194,7 @@
     "/transcribe": {
       "post": {
         "summary": "Transcribe online videos",
-        "description": "Transcribe online videos (YouTube, Instagram, TikTok, Snapchat and the other supported platforms) with speech-to-text, whether or not they have captions. For a YouTube video that has captions, `POST /transcript` returns them without speech-to-text.\n\n**Instagram Carousel Posts:**\n- For posts with multiple videos, the URL can include `?img_index=N` to select a specific video\n- Example: `https://www.instagram.com/p/ABC123/?img_index=2` transcribes the second video\n- Without `img_index`, the first video is transcribed\n- Set `all_videos=true` to transcribe ALL videos in a carousel post\n- Snapchat highlights with several videos work the same way: `img_index=N` is the Nth video\n\n**Options:**\n- `transcript_text=true`: Returns transcript as a single text string instead of segments\n- `all_videos=true`: For carousel posts, returns all videos with their transcripts\n- `include_speakers=true`: Adds a `speaker` label (`A`, `B`...) to each segment, to tell the voices of the video apart\n\nSet `include_usage=true` to receive the `usage` block.\n\n**Long videos:** this endpoint is synchronous and holds the connection open for the whole transcription. For media longer than ~10 minutes use `POST /transcribe/async` instead, which returns a `task_id` and can call your webhook when it finishes. Media longer than 10 minutes is rejected here with `video_too_long` (HTTP 400). Send long media to the async endpoint, which has no cap. See https://docs.vidnavigator.com/guides/async-jobs",
+        "description": "Transcribe online videos (YouTube, Instagram, TikTok, Snapchat and the other supported platforms) with speech-to-text, whether or not they have captions. For a YouTube video that has captions, `POST /transcript` returns them without speech-to-text.\n\n`video_url` can also be a direct link to an audio or video file, such as `https://example.com/recordings/meeting.mp4` or `https://example.com/audio/episode-12.mp3`. The link must be public: one behind a login, on a private network or on `localhost` is refused. For a video on a platform, send the link of its page, not the link of its file.\n\n**Instagram Carousel Posts:**\n- For posts with multiple videos, the URL can include `?img_index=N` to select a specific video\n- Example: `https://www.instagram.com/p/ABC123/?img_index=2` transcribes the second video\n- Without `img_index`, the first video is transcribed\n- Set `all_videos=true` to transcribe ALL videos in a carousel post\n- Snapchat highlights with several videos work the same way: `img_index=N` is the Nth video\n\n**Options:**\n- `transcript_text=true`: Returns transcript as a single text string instead of segments\n- `all_videos=true`: For carousel posts, returns all videos with their transcripts\n- `include_speakers=true`: Adds a `speaker` label (`A`, `B`...) to each segment, to tell the voices of the video apart\n- `translate_to=fr`: Also returns the transcript in another language, as `translation`\n\nSet `include_usage=true` to receive the `usage` block.\n\n**Long videos:** this endpoint is synchronous and holds the connection open for the whole transcription. For media longer than ~10 minutes use `POST /transcribe/async` instead, which returns a `task_id` and can call your webhook when it finishes. Media longer than 10 minutes is rejected here with `video_too_long` (HTTP 400). Send long media to the async endpoint, which has no cap. See https://docs.vidnavigator.com/guides/async-jobs",
         "operationId": "transcribeVideo",
         "tags": [
           "Speech to text"
@@ -200,7 +212,7 @@
                   "video_url": {
                     "type": "string",
                     "format": "uri",
-                    "description": "URL of the video to transcribe. For Instagram carousel posts and Snapchat highlights, append ?img_index=N to select a specific video.",
+                    "description": "URL of the video to transcribe, or direct link to a public audio or video file. For Instagram carousel posts and Snapchat highlights, append ?img_index=N to select a specific video.",
                     "example": "https://www.instagram.com/reel/C86ZvEaqRmo/"
                   },
                   "transcript_text": {
@@ -217,6 +229,11 @@
                     "type": "boolean",
                     "default": false,
                     "description": "Add a `speaker` label (`A`, `B`...) to each segment of the transcript, to tell the voices of the video apart. It does not identify a person. Labels belong to one transcription: the same person can get another letter in another video. Designed for up to 8 speakers. With `transcript_text=true`, the text has one line per speaker turn, each starting with its label (`A: ...`)."
+                  },
+                  "translate_to": {
+                    "type": "string",
+                    "description": "Also return the transcript in this language, as `translation` next to `transcript`, which stays as it is. ISO2 code of the language, one of: `ar`, `bg`, `bn`, `ca`, `cs`, `da`, `de`, `el`, `en`, `es`, `fa`, `fi`, `fr`, `gu`, `he`, `hi`, `hr`, `hu`, `id`, `it`, `ja`, `kn`, `ko`, `ml`, `mr`, `ms`, `nl`, `no`, `pa`, `pl`, `pt`, `ro`, `ru`, `sk`, `sv`, `sw`, `ta`, `te`, `th`, `tl`, `tr`, `uk`, `ur`, `vi`, `zh`.",
+                    "example": "fr"
                   },
                   "include_usage": {
                     "type": "boolean",
@@ -281,6 +298,12 @@
                                   "example": "The speakers of this video could not be told apart. The transcript is returned without speaker labels."
                                 }
                               }
+                            },
+                            "translation": {
+                              "$ref": "#/components/schemas/TranscriptTranslation"
+                            },
+                            "translation_error": {
+                              "$ref": "#/components/schemas/TranslationError"
                             }
                           }
                         },
@@ -321,7 +344,7 @@
             }
           },
           "400": {
-            "description": "Bad request \u2014 invalid parameters, no videos found, or the video exceeds the synchronous duration cap (`video_too_long`; use `POST /transcribe/async`). The cap is 10 minutes.",
+            "description": "Bad request \u2014 invalid parameters (such as a `translate_to` that is not one of the languages listed: `invalid_translate_to`), no videos found, or the video exceeds the synchronous duration cap (`video_too_long`; use `POST /transcribe/async`). The cap is 10 minutes.",
             "content": {
               "application/json": {
                 "schema": {
@@ -342,7 +365,8 @@
                         "unsupported_url",
                         "no_videos_found",
                         "video_too_long",
-                        "invalid_include_speakers"
+                        "invalid_include_speakers",
+                        "invalid_translate_to"
                       ]
                     },
                     "message": {
@@ -383,7 +407,7 @@
     "/transcribe/async": {
       "post": {
         "summary": "Transcribe a video asynchronously (long videos)",
-        "description": "Queue a speech-to-text transcription and return a `task_id` immediately.\n\n**Use this instead of `POST /transcribe` for anything longer than ~10 minutes.** A synchronous transcription holds the HTTP connection open for the whole download and speech-to-text pass; past roughly ten minutes of audio that starts failing against client timeouts, load balancers and marketplace gateways. This endpoint has no duration cap.\n\nAccepts the same body as `POST /transcribe`, plus `webhook_url`.\n\n`include_usage` is not accepted here: pass it on `GET /transcribe/{task_id}` once `task_status=completed`.\n\nSee https://docs.vidnavigator.com/guides/async-jobs\n\n**Submit-time check:** the submit endpoint returns `402` instead of a `task_id` when the account has almost no credits left. A job can still fail later with `402` when the media needs more than the remaining balance. An invalid or deactivated API key is rejected with `401`, and a key without the endpoint's permission with `403`; no task is created in either case.",
+        "description": "Queue a speech-to-text transcription and return a `task_id` immediately.\n\n**Use this instead of `POST /transcribe` for anything longer than ~10 minutes.** A synchronous transcription holds the HTTP connection open until the transcript is ready; past roughly ten minutes of audio that starts failing against client timeouts, load balancers and marketplace gateways. This endpoint has no duration cap.\n\nAccepts the same body as `POST /transcribe`, plus `webhook_url`.\n\n`include_usage` is not accepted here: pass it on `GET /transcribe/{task_id}` once `task_status=completed`.\n\nSee https://docs.vidnavigator.com/guides/async-jobs\n\n**Submit-time check:** the submit endpoint returns `402` instead of a `task_id` when the account has almost no credits left. A job can still fail later with `402` when the media needs more than the remaining balance. An invalid or deactivated API key is rejected with `401`, and a key without the endpoint's permission with `403`; no task is created in either case.",
         "operationId": "transcribeVideoAsync",
         "tags": [
           "Speech to text"
@@ -401,7 +425,7 @@
                   "video_url": {
                     "type": "string",
                     "format": "uri",
-                    "description": "URL of the video to transcribe. For Instagram carousel posts and Snapchat highlights, append ?img_index=N to select a specific video.",
+                    "description": "URL of the video to transcribe, or direct link to a public audio or video file. For Instagram carousel posts and Snapchat highlights, append ?img_index=N to select a specific video.",
                     "example": "https://www.youtube.com/watch?v=long-podcast"
                   },
                   "transcript_text": {
@@ -418,6 +442,11 @@
                     "type": "boolean",
                     "default": false,
                     "description": "Add a `speaker` label (`A`, `B`...) to each segment of the transcript, to tell the voices of the video apart. It does not identify a person. Labels belong to one transcription: the same person can get another letter in another video. Designed for up to 8 speakers. With `transcript_text=true`, the text has one line per speaker turn, each starting with its label (`A: ...`)."
+                  },
+                  "translate_to": {
+                    "type": "string",
+                    "description": "Also return the transcript in this language, as `translation` next to `transcript`, which stays as it is. ISO2 code of the language, one of: `ar`, `bg`, `bn`, `ca`, `cs`, `da`, `de`, `el`, `en`, `es`, `fa`, `fi`, `fr`, `gu`, `he`, `hi`, `hr`, `hu`, `id`, `it`, `ja`, `kn`, `ko`, `ml`, `mr`, `ms`, `nl`, `no`, `pa`, `pl`, `pt`, `ro`, `ru`, `sk`, `sv`, `sw`, `ta`, `te`, `th`, `tl`, `tr`, `uk`, `ur`, `vi`, `zh`.",
+                    "example": "fr"
                   },
                   "webhook_url": {
                     "type": "string",
@@ -630,7 +659,7 @@
     "/watch": {
       "post": {
         "summary": "Watch a video",
-        "description": "Read what a video **shows**, along with what it says. The response holds the video's transcript and a list of `scenes`: for each one, when it starts and ends, a description of the picture, and the text readable on screen.\n\nWorks with every platform `POST /transcript` and `POST /transcribe` support. The transcript comes from the platform's captions when it has them, and from speech-to-text otherwise. On YouTube the video is watched with its sound, so a person or a brand that is introduced on screen or by voice is named in the scenes.\n\n**Options:**\n- `include_transcript=false`: the scenes only\n- `transcript_text=true`: the transcript as a single text string instead of segments\n- `include_speakers=true`: Adds a `speaker` label (`A`, `B`...) to each segment of the transcript, to tell the voices of the video apart. The transcript then always comes from speech-to-text\n\nA video without speech is not an error: `transcript` is empty, `transcript_error` says why, and the scenes are returned.\n\nSet `include_usage=true` to receive the `usage` block.\n\n**LIVEs:** to read what a LIVE shows while it is on air, use `POST /tiktok/live/watch` or `POST /youtube/live/watch`.\n\n**Long videos:** this endpoint is synchronous. For media longer than ~10 minutes use `POST /watch/async` instead, which returns a `task_id` and can call your webhook when it finishes. See https://docs.vidnavigator.com/guides/async-jobs\n\nVideos longer than 2 hours are not accepted (`video_too_long`), except on YouTube.",
+        "description": "Read what a video **shows**, along with what it says. The response holds the video's transcript and a list of `scenes`: for each one, when it starts and ends, a description of the picture, and the text readable on screen.\n\nWorks with every platform `POST /transcript` and `POST /transcribe` support. The transcript comes from the platform's captions when it has them, and from speech-to-text otherwise. On YouTube the video is watched with its sound, so a person or a brand that is introduced on screen or by voice is named in the scenes.\n\n`video_url` can also be a direct link to a video file, such as `https://example.com/recordings/meeting.mp4`. The link must be public: one behind a login, on a private network or on `localhost` is refused. An audio file has no picture to read and answers `frames_not_available`: use `POST /transcribe` for it.\n\n**Options:**\n- `include_transcript=false`: the scenes only\n- `transcript_text=true`: the transcript as a single text string instead of segments\n- `include_speakers=true`: Adds a `speaker` label (`A`, `B`...) to each segment of the transcript, to tell the voices of the video apart. The transcript then always comes from speech-to-text\n\nA video without speech is not an error: `transcript` is empty, `transcript_error` says why, and the scenes are returned.\n\nSet `include_usage=true` to receive the `usage` block.\n\n**LIVEs:** to read what a LIVE shows while it is on air, use `POST /tiktok/live/watch` or `POST /youtube/live/watch`.\n\n**Long videos:** this endpoint is synchronous. For media longer than ~10 minutes use `POST /watch/async` instead, which returns a `task_id` and can call your webhook when it finishes. See https://docs.vidnavigator.com/guides/async-jobs\n\nVideos longer than 2 hours are not accepted (`video_too_long`), except on YouTube.",
         "operationId": "watchVideo",
         "tags": [
           "Watch"
@@ -648,7 +677,7 @@
                   "video_url": {
                     "type": "string",
                     "format": "uri",
-                    "description": "URL of the video to watch. For Instagram carousel posts and Snapchat highlights, append ?img_index=N to select a specific video.",
+                    "description": "URL of the video to watch, or direct link to a public video file. For Instagram carousel posts and Snapchat highlights, append ?img_index=N to select a specific video.",
                     "example": "https://www.tiktok.com/@nasa/video/7300000000000000000"
                   },
                   "include_transcript": {
@@ -864,7 +893,7 @@
                   "video_url": {
                     "type": "string",
                     "format": "uri",
-                    "description": "URL of the video to watch. For Instagram carousel posts and Snapchat highlights, append ?img_index=N to select a specific video.",
+                    "description": "URL of the video to watch, or direct link to a public video file. For Instagram carousel posts and Snapchat highlights, append ?img_index=N to select a specific video.",
                     "example": "https://www.tiktok.com/@nasa/video/7300000000000000000"
                   },
                   "include_transcript": {
@@ -1273,7 +1302,7 @@
     "/extract": {
       "post": {
         "summary": "Extract structured data from online video",
-        "description": "Extract structured data from an online video, from what it says and, with `include_scenes=true`, what it shows, into the fields of a `schema` or of what `what_to_extract` describes.\n\nProvide a `video_url`, and a `schema` describing the fields to extract, `what_to_extract` saying in plain words what to extract, or both.\n\n**Auto-transcription:** For videos without an existing transcript (a YouTube video without captions, Instagram, TikTok, Facebook...), the API automatically transcribes the video audio when `transcribe` is `true` (the default). Set `transcribe=false` to disable this behavior.\n\n**Schema format:** a standard JSON Schema whose root is an object (`{\"type\": \"object\", \"properties\": {...}}`), as produced by Pydantic or Zod. Give each property a `description`. Max 10 fields per level, max 3 nesting levels.\n\n**Without a schema:** send `what_to_extract` alone. The schema is written from it and returned as `schema` beside `data`; pass it back as `schema` to get the same fields in later requests.\n\n**Content-Type:** Accepts `application/json`, YAML (`application/yaml`, `application/x-yaml`, `text/yaml`), or `multipart/form-data`. For multipart requests, send `video_url` as a form field and `schema` as either a JSON/YAML form value or an uploaded JSON/YAML file (for example, `schema=@fact-check.yaml`). If the uploaded schema file contains a full request body with a nested `schema` property, the nested schema is used and the form `video_url` takes precedence.\n\n**Evidence:** beside `data`, `evidence` says where each value comes from: for every field that has a value, the moments of the video it was taken from (`start` and `end`, in seconds), and whether it was said (`speech`), shown or written on screen (`picture`, with `include_scenes`) or read in the post's own text (`post`: its title, description...). Use it to check a value, or to jump to the moment in a player.\n\n**Token usage:** Set `include_usage=true` to include prompt/completion token counts in the response.\n\n**Long videos:** this endpoint is synchronous and holds the connection open for the whole transcription. For media longer than ~10 minutes use `POST /extract/async` instead, which returns a `task_id` and can call your webhook when it finishes. Media longer than 10 minutes is rejected here with `video_too_long` (HTTP 400). Send long media to the async endpoint, which has no cap. See https://docs.vidnavigator.com/guides/async-jobs\n\n**Scenes:** set `include_scenes=true` to also read what the video shows: the fields are then extracted from the transcript and the scenes together, and a value shown or written on screen counts as much as one that is said. With scenes, the picture is also looked at a second time with your fields in mind, so that a name on a lower third, a price on a label or a logo in a corner is read even when the scene descriptions leave it out. The response then carries `frames_analyzed`. When the picture cannot be read, the fields are extracted from the transcript alone and `scenes_error` says why. A video without a transcript is extracted from its scenes, and `transcript_error` says why the transcript is missing. Add `include_transcript=false` to extract from the scenes alone, whatever the video says: no transcript is fetched or produced, and a picture that cannot be read fails the request with the error `POST /watch` gives.",
+        "description": "Extract structured data from an online video, from what it says and, with `include_scenes=true`, what it shows, into the fields of a `schema` or of what `what_to_extract` describes.\n\nProvide a `video_url`, and a `schema` describing the fields to extract, `what_to_extract` saying in plain words what to extract, or both. `video_url` can also be a direct link to an audio or video file, such as `https://example.com/recordings/meeting.mp4` or `https://example.com/audio/episode-12.mp3`. The link must be public: one behind a login, on a private network or on `localhost` is refused. A file has no transcript of its own: keep `transcribe` on for it.\n\n**Auto-transcription:** For videos without an existing transcript (a YouTube video without captions, Instagram, TikTok, Facebook...), the API automatically transcribes the video audio when `transcribe` is `true` (the default). Set `transcribe=false` to disable this behavior.\n\n**Schema format:** a standard JSON Schema whose root is an object (`{\"type\": \"object\", \"properties\": {...}}`), as produced by Pydantic or Zod. Give each property a `description`. Max 10 fields per level, max 3 nesting levels.\n\n**Without a schema:** send `what_to_extract` alone. The schema is written from it and returned as `schema` beside `data`; pass it back as `schema` to get the same fields in later requests.\n\n**Content-Type:** Accepts `application/json`, YAML (`application/yaml`, `application/x-yaml`, `text/yaml`), or `multipart/form-data`. For multipart requests, send `video_url` as a form field and `schema` as either a JSON/YAML form value or an uploaded JSON/YAML file (for example, `schema=@fact-check.yaml`). If the uploaded schema file contains a full request body with a nested `schema` property, the nested schema is used and the form `video_url` takes precedence.\n\n**Evidence:** beside `data`, `evidence` says where each value comes from: for every field that has a value, the moments of the video it was taken from (`start` and `end`, in seconds), and whether it was said (`speech`), shown or written on screen (`picture`, with `include_scenes`) or read in the post's own text (`post`: its title, description...). Use it to check a value, or to jump to the moment in a player.\n\n**Token usage:** Set `include_usage=true` to include prompt/completion token counts in the response.\n\n**Long videos:** this endpoint is synchronous and holds the connection open for the whole transcription. For media longer than ~10 minutes use `POST /extract/async` instead, which returns a `task_id` and can call your webhook when it finishes. Media longer than 10 minutes is rejected here with `video_too_long` (HTTP 400). Send long media to the async endpoint, which has no cap. See https://docs.vidnavigator.com/guides/async-jobs\n\n**Scenes:** set `include_scenes=true` to also read what the video shows: the fields are then extracted from the transcript and the scenes together, and a value shown or written on screen counts as much as one that is said. With scenes, the picture is also looked at a second time with your fields in mind, so that a name on a lower third, a price on a label or a logo in a corner is read even when the scene descriptions leave it out. The response then carries `frames_analyzed`. When the picture cannot be read, the fields are extracted from the transcript alone and `scenes_error` says why. A video without a transcript is extracted from its scenes, and `transcript_error` says why the transcript is missing. Add `include_transcript=false` to extract from the scenes alone, whatever the video says: no transcript is fetched or produced, and a picture that cannot be read fails the request with the error `POST /watch` gives.",
         "operationId": "extractVideoData",
         "tags": [
           "Extraction"
@@ -1291,7 +1320,7 @@
                   "video_url": {
                     "type": "string",
                     "format": "uri",
-                    "description": "URL of the video to extract data from",
+                    "description": "URL of the video to extract data from, or direct link to a public audio or video file",
                     "example": "https://youtube.com/watch?v=dQw4w9WgXcQ"
                   },
                   "schema": {
@@ -1340,7 +1369,7 @@
                   "video_url": {
                     "type": "string",
                     "format": "uri",
-                    "description": "URL of the video to extract data from",
+                    "description": "URL of the video to extract data from, or direct link to a public audio or video file",
                     "example": "https://youtube.com/watch?v=dQw4w9WgXcQ"
                   },
                   "schema": {
@@ -1389,7 +1418,7 @@
                   "video_url": {
                     "type": "string",
                     "format": "uri",
-                    "description": "URL of the video to extract data from",
+                    "description": "URL of the video to extract data from, or direct link to a public audio or video file",
                     "example": "https://youtube.com/watch?v=dQw4w9WgXcQ"
                   },
                   "schema": {
@@ -1438,7 +1467,7 @@
                   "video_url": {
                     "type": "string",
                     "format": "uri",
-                    "description": "URL of the video to extract data from",
+                    "description": "URL of the video to extract data from, or direct link to a public audio or video file",
                     "example": "https://youtube.com/watch?v=dQw4w9WgXcQ"
                   },
                   "schema": {
@@ -1487,7 +1516,7 @@
                   "video_url": {
                     "type": "string",
                     "format": "uri",
-                    "description": "URL of the video to extract data from",
+                    "description": "URL of the video to extract data from, or direct link to a public audio or video file",
                     "example": "https://youtube.com/watch?v=dQw4w9WgXcQ"
                   },
                   "schema": {
@@ -1702,7 +1731,7 @@
                   "video_url": {
                     "type": "string",
                     "format": "uri",
-                    "description": "URL of the video to extract data from",
+                    "description": "URL of the video to extract data from, or direct link to a public audio or video file",
                     "example": "https://www.tiktok.com/@user/video/1234567890"
                   },
                   "schema": {
@@ -1752,7 +1781,7 @@
                   "video_url": {
                     "type": "string",
                     "format": "uri",
-                    "description": "URL of the video to extract data from",
+                    "description": "URL of the video to extract data from, or direct link to a public audio or video file",
                     "example": "https://www.tiktok.com/@user/video/1234567890"
                   },
                   "schema": {
@@ -1802,7 +1831,7 @@
                   "video_url": {
                     "type": "string",
                     "format": "uri",
-                    "description": "URL of the video to extract data from",
+                    "description": "URL of the video to extract data from, or direct link to a public audio or video file",
                     "example": "https://www.tiktok.com/@user/video/1234567890"
                   },
                   "schema": {
@@ -1852,7 +1881,7 @@
                   "video_url": {
                     "type": "string",
                     "format": "uri",
-                    "description": "URL of the video to extract data from",
+                    "description": "URL of the video to extract data from, or direct link to a public audio or video file",
                     "example": "https://www.tiktok.com/@user/video/1234567890"
                   },
                   "schema": {
@@ -1902,7 +1931,7 @@
                   "video_url": {
                     "type": "string",
                     "format": "uri",
-                    "description": "URL of the video to extract data from",
+                    "description": "URL of the video to extract data from, or direct link to a public audio or video file",
                     "example": "https://youtube.com/watch?v=dQw4w9WgXcQ"
                   },
                   "schema": {
@@ -3873,7 +3902,7 @@
             "$ref": "#/components/responses/PaymentRequired"
           },
           "404": {
-            "description": "No such LIVE room: the room ID does not exist, or the account does not exist or has never gone LIVE.",
+            "description": "No such LIVE room: the room ID does not exist, or the account does not exist or has never gone LIVE (`live_not_found`). Or the room exists, but TikTok does not show it publicly (`live_room_restricted`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3888,7 +3917,8 @@
                     "error": {
                       "type": "string",
                       "enum": [
-                        "live_not_found"
+                        "live_not_found",
+                        "live_room_restricted"
                       ]
                     },
                     "message": {
@@ -7041,6 +7071,705 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/instagram/search": {
+      "post": {
+        "summary": "Search Instagram",
+        "description": "Search Instagram by keyword, without AI. `mode` chooses one of two lists:\n\n- `search` (default): what Instagram's own search shows for these words. Reels, photos and carousels, recent ones included, in Instagram's order (not by date).\n- `popular`: a short list of popular reels for the keyword, usually fewer than 100 in all and rarely recent. Many keywords have none: `posts` is then empty. These reels come without `duration`, `shares`, `creator_name`, `width` and `height`.\n\nA page has the size Instagram gives it: up to 28 posts for the first page of a search and up to 20 for the next ones; up to 24 for `popular`. `data.next_cursor` gets the next page: send it back as `cursor`; it is `null` at the end of the list. A page of a search can hold few posts, or none, and still have a `next_cursor`, and a post can come back on a later page.\n\n`/transcribe` takes the `url` of a post with a video.",
+        "operationId": "searchInstagram",
+        "tags": [
+          "Search"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "Words to search. Required, except with `cursor`.",
+                    "example": "football"
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "search",
+                      "popular"
+                    ],
+                    "default": "search",
+                    "description": "The list you get: `search` for Instagram's search, recent posts included; `popular` for a short list of popular reels."
+                  },
+                  "cursor": {
+                    "type": "string",
+                    "description": "The `next_cursor` of the previous call, for the next page. The words and the mode travel in it: `query` and `mode` are then not read."
+                  },
+                  "include_usage": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, the response includes the `usage` block of this request."
+                  }
+                }
+              },
+              "example": {
+                "query": "football"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The posts Instagram finds. `posts` is empty when it finds none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "query": {
+                          "type": "string"
+                        },
+                        "mode": {
+                          "type": "string",
+                          "enum": [
+                            "search",
+                            "popular"
+                          ]
+                        },
+                        "posts": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/InstagramPost"
+                          }
+                        },
+                        "total_found": {
+                          "type": "integer",
+                          "description": "Number of posts in this answer."
+                        },
+                        "next_cursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Send it as `cursor` for the next page; `null` at the end of the list."
+                        }
+                      }
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccessDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "502": {
+            "description": "Instagram did not answer. You are not charged. Retry in a few minutes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "instagram_unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/instagram/profile": {
+      "post": {
+        "summary": "Get an Instagram profile",
+        "description": "An Instagram profile, without AI: its name, bio, links, number of followers, picture and highlights (the stories kept on the profile).\n\nA private profile is given too, with `private` at `true`. The number of posts of a profile is not available.\n\n`/instagram/posts` and `/instagram/reels` list what it published.",
+        "operationId": "getInstagramProfile",
+        "tags": [
+          "Search"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "username": {
+                    "type": "string",
+                    "description": "The username, `@username` or the profile's URL (`https://www.instagram.com/username/`).",
+                    "example": "example_user"
+                  },
+                  "include_usage": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, the response includes the `usage` block of this request."
+                  }
+                },
+                "required": [
+                  "username"
+                ]
+              },
+              "example": {
+                "username": "example_user"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The profile.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "profile": {
+                          "$ref": "#/components/schemas/InstagramProfile"
+                        }
+                      }
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccessDenied"
+          },
+          "404": {
+            "$ref": "#/components/responses/InstagramProfileNotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "502": {
+            "$ref": "#/components/responses/InstagramUnavailable"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/instagram/posts": {
+      "post": {
+        "summary": "List the posts of an Instagram profile",
+        "description": "The posts of a public Instagram profile, without AI: photos, carousels, videos and reels, in the order of the profile (its pinned posts first, then the latest ones), 12 a page.\n\nEach post comes with its `id`, `shortcode`, `url`, `type`, `caption`, `hashtags`, `thumbnail`, `media_count` (carousels), `creator`, `creator_url` and `published_at_estimated`. Instagram's list says nothing of the likes, the comments, the views or the exact date of a post: `/instagram/post` gives the likes, the number of comments and the date of one post, `/instagram/reels` the views, likes and comments of the reels.\n\nA post published together with another profile has that profile as `creator` when it comes from it.\n\n`data.next_cursor` gets the next page: send it back as `cursor`; it is `null` at the end of the list.",
+        "operationId": "listInstagramPosts",
+        "tags": [
+          "Search"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "username": {
+                    "type": "string",
+                    "description": "The username, `@username` or the profile's URL (`https://www.instagram.com/username/`). Required, except with `cursor`.",
+                    "example": "example_user"
+                  },
+                  "cursor": {
+                    "type": "string",
+                    "description": "The `next_cursor` of the previous call, for the next page. The profile travels in it: `username` is then not read."
+                  },
+                  "include_usage": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, the response includes the `usage` block of this request."
+                  }
+                }
+              },
+              "example": {
+                "username": "example_user"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The posts. `posts` is empty when the profile has none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "username": {
+                          "type": "string",
+                          "example": "example_user"
+                        },
+                        "posts": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/InstagramPost"
+                          }
+                        },
+                        "total_found": {
+                          "type": "integer",
+                          "description": "Number of posts in this answer."
+                        },
+                        "next_cursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Send it as `cursor` for the next page; `null` at the end of the list."
+                        }
+                      }
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/InstagramProfilePrivate"
+          },
+          "404": {
+            "$ref": "#/components/responses/InstagramProfileNotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "502": {
+            "$ref": "#/components/responses/InstagramUnavailable"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/instagram/reels": {
+      "post": {
+        "summary": "List the reels of an Instagram profile",
+        "description": "The reels of a public Instagram profile, without AI, the latest first, 12 a page.\n\nEach reel comes with its `id`, `shortcode`, `url`, `thumbnail`, `views`, `likes`, `comments` and `published_at_estimated`, and with `creator` and `creator_url` when the reel is the profile's own. Instagram's list has neither the caption, nor the length, nor the exact date of a reel: `/instagram/post` gives them for one reel.\n\n`data.next_cursor` gets the next page: send it back as `cursor`; it is `null` at the end of the list.\n\n`/transcribe` takes the `url` of a reel.",
+        "operationId": "listInstagramReels",
+        "tags": [
+          "Search"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "username": {
+                    "type": "string",
+                    "description": "The username, `@username` or the profile's URL (`https://www.instagram.com/username/`). Required, except with `cursor`.",
+                    "example": "example_user"
+                  },
+                  "cursor": {
+                    "type": "string",
+                    "description": "The `next_cursor` of the previous call, for the next page. The profile travels in it: `username` is then not read."
+                  },
+                  "include_usage": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, the response includes the `usage` block of this request."
+                  }
+                }
+              },
+              "example": {
+                "username": "example_user"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The reels. `reels` is empty when the profile has none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "username": {
+                          "type": "string",
+                          "example": "example_user"
+                        },
+                        "reels": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/InstagramPost"
+                          }
+                        },
+                        "total_found": {
+                          "type": "integer",
+                          "description": "Number of reels in this answer."
+                        },
+                        "next_cursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Send it as `cursor` for the next page; `null` at the end of the list."
+                        }
+                      }
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/InstagramProfilePrivate"
+          },
+          "404": {
+            "$ref": "#/components/responses/InstagramProfileNotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "502": {
+            "$ref": "#/components/responses/InstagramUnavailable"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/instagram/post": {
+      "post": {
+        "summary": "Get one Instagram post or reel",
+        "description": "One public Instagram post or reel by its link, without AI: its caption, date, likes, number of comments, creator, picture, the link of its video, and each photo and video of a carousel (`media`).\n\nThe number of views is not available here: `/instagram/reels` gives it for the reels of a profile.\n\n`/instagram/comments` lists the comments, `/transcribe` gives what a video says.",
+        "operationId": "getInstagramPost",
+        "tags": [
+          "Search"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "description": "The link of the post or reel (`https://www.instagram.com/p/...` or `https://www.instagram.com/reel/...`).",
+                    "example": "https://www.instagram.com/reel/DExample123/"
+                  },
+                  "include_usage": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, the response includes the `usage` block of this request."
+                  }
+                },
+                "required": [
+                  "url"
+                ]
+              },
+              "example": {
+                "url": "https://www.instagram.com/reel/DExample123/"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The post.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "post": {
+                          "$ref": "#/components/schemas/InstagramPost"
+                        }
+                      }
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccessDenied"
+          },
+          "404": {
+            "$ref": "#/components/responses/InstagramPostNotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "502": {
+            "$ref": "#/components/responses/InstagramUnavailable"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/instagram/comments": {
+      "post": {
+        "summary": "List the comments of an Instagram post or reel",
+        "description": "The comments of a public Instagram post or reel, without AI, in the order Instagram chooses (not by date).\n\nA page has the size Instagram gives it, up to 24 comments. `data.next_cursor` gets the next page: send it back as `cursor`; it is `null` at the end of the list.\n\nThe replies to a comment are not available. Instagram counts them, and the comments it hides, in the number of comments of a post: the list can end before that number.",
+        "operationId": "listInstagramComments",
+        "tags": [
+          "Search"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "description": "The link of the post or reel (`https://www.instagram.com/p/...` or `https://www.instagram.com/reel/...`). Required, except with `cursor`.",
+                    "example": "https://www.instagram.com/reel/DExample123/"
+                  },
+                  "cursor": {
+                    "type": "string",
+                    "description": "The `next_cursor` of the previous call, for the next page. The post travels in it: `url` is then not read."
+                  },
+                  "include_usage": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, the response includes the `usage` block of this request."
+                  }
+                }
+              },
+              "example": {
+                "url": "https://www.instagram.com/reel/DExample123/"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The comments. `comments` is empty when Instagram shows none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "post": {
+                          "type": "object",
+                          "description": "The post the comments are of.",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "example": "3123456789012345678"
+                            },
+                            "shortcode": {
+                              "type": "string",
+                              "example": "DExample123"
+                            },
+                            "url": {
+                              "type": "string",
+                              "format": "uri",
+                              "example": "https://www.instagram.com/p/DExample123/"
+                            }
+                          }
+                        },
+                        "comments": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/InstagramComment"
+                          }
+                        },
+                        "total_found": {
+                          "type": "integer",
+                          "description": "Number of comments in this answer."
+                        },
+                        "next_cursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Send it as `cursor` for the next page; `null` at the end of the list."
+                        }
+                      }
+                    },
+                    "usage": {
+                      "$ref": "#/components/schemas/UsageBlock"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AccessDenied"
+          },
+          "404": {
+            "$ref": "#/components/responses/InstagramPostNotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "502": {
+            "$ref": "#/components/responses/InstagramUnavailable"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -12924,7 +13653,7 @@
                 },
                 "tokens": {
                   "type": "object",
-                  "description": "Only on the `analysis_request` entry of endpoints that run an AI analysis: the request's total token counts.",
+                  "description": "Only on the `analysis_request` entry of requests that run an AI analysis or a translation: the request's total token counts.",
                   "properties": {
                     "prompt_tokens": {
                       "type": "integer",
@@ -13463,6 +14192,12 @@
               }
             }
           },
+          "translation": {
+            "$ref": "#/components/schemas/TranscriptTranslation"
+          },
+          "translation_error": {
+            "$ref": "#/components/schemas/TranslationError"
+          },
           "error": {
             "type": "string",
             "description": "Error code (present when status is error)"
@@ -13622,6 +14357,48 @@
             "type": "string"
           }
         ]
+      },
+      "TranscriptTranslation": {
+        "type": "object",
+        "description": "The transcript in the language asked with `translate_to`. Present only with `translate_to`, when something is said in the video.",
+        "properties": {
+          "language": {
+            "type": "string",
+            "description": "The language of this translation (ISO2).",
+            "example": "fr"
+          },
+          "source_language": {
+            "type": "string",
+            "nullable": true,
+            "description": "The main language of the video (ISO2), `null` when it could not be told. When it is the language asked, `transcript` holds the words of the video as they are.",
+            "example": "en"
+          },
+          "transcript": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TranscriptOutput"
+              }
+            ],
+            "description": "The translation, in the format of the original: one segment for each of its segments, with the same times and `speaker`, or one text with `transcript_text=true`."
+          }
+        }
+      },
+      "TranslationError": {
+        "type": "object",
+        "description": "Present only with `translate_to`, when there is no `translation`: the transcript could not be translated this time (`translation_not_available`), or the account does not have enough credits for it (`insufficient_credits`). The rest of the answer is complete.",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "translation_not_available",
+              "insufficient_credits"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "example": "The transcript could not be translated this time. It is returned in its own language."
+          }
+        }
       },
       "Namespace": {
         "type": "object",
@@ -16510,6 +17287,154 @@
           }
         }
       },
+      "InstagramProfile": {
+        "type": "object",
+        "description": "An Instagram profile. A field Instagram does not give for a profile is left out.",
+        "required": [
+          "username",
+          "url"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Instagram's numeric ID of the profile. It stays the same when the username changes.",
+            "example": "1234567890"
+          },
+          "username": {
+            "type": "string",
+            "example": "example_user"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "example": "https://www.instagram.com/example_user/"
+          },
+          "display_name": {
+            "type": "string",
+            "example": "Example User"
+          },
+          "bio": {
+            "type": "string",
+            "example": "Football, every day"
+          },
+          "links": {
+            "type": "array",
+            "description": "The links of the bio.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "description": "Left out when its owner gave it no title.",
+                  "example": "My website"
+                },
+                "url": {
+                  "type": "string",
+                  "format": "uri",
+                  "example": "https://www.example.com"
+                }
+              }
+            }
+          },
+          "followers": {
+            "type": "integer",
+            "example": 12500
+          },
+          "following": {
+            "type": "integer",
+            "description": "Number of profiles it follows.",
+            "example": 310
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "Whether Instagram shows the verified badge.",
+            "example": false
+          },
+          "private": {
+            "type": "boolean",
+            "description": "`true`: its posts and reels cannot be listed.",
+            "example": false
+          },
+          "profile_picture": {
+            "type": "string",
+            "format": "uri",
+            "description": "It stops working after a while: use it soon after the call."
+          },
+          "highlights": {
+            "type": "array",
+            "description": "The stories kept on the profile. Left out when there are none.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "example": "17900000000000000"
+                },
+                "title": {
+                  "type": "string",
+                  "example": "Matches"
+                },
+                "url": {
+                  "type": "string",
+                  "format": "uri",
+                  "example": "https://www.instagram.com/stories/highlights/17900000000000000/"
+                },
+                "thumbnail": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
+          }
+        }
+      },
+      "InstagramComment": {
+        "type": "object",
+        "description": "A comment of an Instagram post. A field Instagram does not give for a comment is left out.",
+        "required": [
+          "id",
+          "text"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "18000000000000000"
+          },
+          "text": {
+            "type": "string",
+            "description": "Empty when the comment has no text, or when Instagram does not show it.",
+            "example": "What a goal"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-20T19:02:11Z"
+          },
+          "likes": {
+            "type": "integer",
+            "example": 12
+          },
+          "gif_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "The animated picture of the comment, when it is one."
+          },
+          "author": {
+            "type": "string",
+            "description": "The author's username.",
+            "example": "example_user"
+          },
+          "author_url": {
+            "type": "string",
+            "format": "uri",
+            "example": "https://www.instagram.com/example_user/"
+          },
+          "author_verified": {
+            "type": "boolean",
+            "example": false
+          }
+        }
+      },
       "FacebookAuthor": {
         "type": "object",
         "description": "The page or person who wrote a post or a comment. A field Facebook does not give is `null`.",
@@ -16845,6 +17770,171 @@
               "$ref": "#/components/schemas/FacebookAttachment"
             },
             "description": "Pictures and videos of the comment."
+          }
+        }
+      },
+      "InstagramPost": {
+        "type": "object",
+        "description": "An Instagram post as Instagram lists it: no AI analysis, no transcription. A field Instagram does not give for a post is left out.",
+        "required": [
+          "shortcode",
+          "url",
+          "type"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Instagram's numeric ID of the post.",
+            "example": "3123456789012345678"
+          },
+          "shortcode": {
+            "type": "string",
+            "description": "The post's ID in its URL.",
+            "example": "DExample123"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "example": "https://www.instagram.com/reel/DExample123/"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "reel",
+              "video",
+              "photo",
+              "carousel"
+            ],
+            "description": "`carousel`: several photos or videos in one post. `video`: a video that is not a reel.",
+            "example": "reel"
+          },
+          "caption": {
+            "type": "string",
+            "example": "what a run #football"
+          },
+          "hashtags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Hashtags of the caption, without the `#`.",
+            "example": [
+              "football"
+            ]
+          },
+          "thumbnail": {
+            "type": "string",
+            "format": "uri",
+            "description": "Link to the picture of the post, or to the cover of its video. It stops working after a while: use it soon after the call."
+          },
+          "video_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Link to the video file (MP4), for a reel or a video. It stops working after a while: use it soon after the call."
+          },
+          "duration": {
+            "type": "integer",
+            "description": "Length of the video in seconds.",
+            "example": 22
+          },
+          "media_count": {
+            "type": "integer",
+            "description": "Number of photos and videos of a carousel.",
+            "example": 4
+          },
+          "media": {
+            "type": "array",
+            "description": "The photos and videos of a carousel, in order. Only in `/instagram/post`.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "photo",
+                    "video"
+                  ]
+                },
+                "thumbnail": {
+                  "type": "string",
+                  "format": "uri",
+                  "description": "Link to the photo, or to the cover of the video. It stops working after a while."
+                },
+                "video_url": {
+                  "type": "string",
+                  "format": "uri",
+                  "description": "Link to the video file (MP4). It stops working after a while."
+                },
+                "duration": {
+                  "type": "integer",
+                  "description": "Length of the video in seconds."
+                },
+                "width": {
+                  "type": "integer"
+                },
+                "height": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the post was published. Not in the lists of a profile (`/instagram/posts`, `/instagram/reels`), which have `published_at_estimated`.",
+            "example": "2026-12-20T18:30:00Z"
+          },
+          "published_at_estimated": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Only in the lists of a profile (`/instagram/posts`, `/instagram/reels`), where Instagram does not give the date: an estimate, worked out from the `id` of the post. Usually a few minutes before the real date, but it can be hours or days before for a post prepared in advance. `/instagram/post` gives the exact date.",
+            "example": "2026-12-20T18:27:41Z"
+          },
+          "views": {
+            "type": "integer",
+            "description": "Number of plays of the video.",
+            "example": 48200
+          },
+          "likes": {
+            "type": "integer",
+            "description": "Left out when the creator hides it.",
+            "example": 1530
+          },
+          "comments": {
+            "type": "integer",
+            "example": 42
+          },
+          "shares": {
+            "type": "integer",
+            "example": 87
+          },
+          "creator": {
+            "type": "string",
+            "description": "The creator's username.",
+            "example": "example_user"
+          },
+          "creator_name": {
+            "type": "string",
+            "description": "The creator's display name.",
+            "example": "Example User"
+          },
+          "creator_url": {
+            "type": "string",
+            "format": "uri",
+            "example": "https://www.instagram.com/example_user/"
+          },
+          "creator_verified": {
+            "type": "boolean",
+            "description": "Whether Instagram shows the verified badge next to the creator's name.",
+            "example": false
+          },
+          "width": {
+            "type": "integer",
+            "example": 720
+          },
+          "height": {
+            "type": "integer",
+            "example": 1280
           }
         }
       },
@@ -17317,7 +18407,7 @@
         }
       },
       "BadRequest": {
-        "description": "Bad request - invalid parameters. On /transcribe the `error` field may be `missing_parameter`, `unsupported_url`, `invalid_url`, `request_body_required`, `video_too_long`, `invalid_include_speakers`, or `no_videos_found` (the post carries no video).",
+        "description": "Bad request - invalid parameters. On /transcribe the `error` field may be `missing_parameter`, `unsupported_url`, `invalid_url`, `request_body_required`, `video_too_long`, `invalid_include_speakers`, `invalid_translate_to`, or `no_videos_found` (the post carries no video).",
         "content": {
           "application/json": {
             "schema": {
@@ -17362,6 +18452,127 @@
                 },
                 "message": {
                   "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "InstagramProfileNotFound": {
+        "description": "No Instagram profile at this username.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "error"
+                  ]
+                },
+                "error": {
+                  "type": "string",
+                  "enum": [
+                    "profile_not_found"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "usage": {
+                  "$ref": "#/components/schemas/UsageBlock"
+                }
+              }
+            }
+          }
+        }
+      },
+      "InstagramProfilePrivate": {
+        "description": "The profile is private, so its posts and reels cannot be listed (`profile_private`): `/instagram/profile` says whether a profile is private. Or access denied: the plan of the API key does not include this endpoint (`access_denied`).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "error"
+                  ]
+                },
+                "error": {
+                  "type": "string",
+                  "enum": [
+                    "profile_private",
+                    "access_denied"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "usage": {
+                  "$ref": "#/components/schemas/UsageBlock"
+                }
+              }
+            }
+          }
+        }
+      },
+      "InstagramPostNotFound": {
+        "description": "No public Instagram post or reel at this link: it does not exist, was deleted, or is not shown to everyone.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "error"
+                  ]
+                },
+                "error": {
+                  "type": "string",
+                  "enum": [
+                    "post_not_found"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "usage": {
+                  "$ref": "#/components/schemas/UsageBlock"
+                }
+              }
+            }
+          }
+        }
+      },
+      "InstagramUnavailable": {
+        "description": "Instagram did not answer. Retry in a few minutes.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "error"
+                  ]
+                },
+                "error": {
+                  "type": "string",
+                  "enum": [
+                    "instagram_unavailable"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "usage": {
+                  "$ref": "#/components/schemas/UsageBlock"
                 }
               }
             }

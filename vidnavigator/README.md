@@ -42,7 +42,11 @@ The official JavaScript/TypeScript SDK for the [VidNavigator Developer API](http
 | Dailymotion | Yes | Yes | Yes | - |
 | Loom | Yes | Yes | Yes | - |
 | Snapchat | Yes, when Snapchat has a transcript | Yes | Yes | Yes (highlights: `img_index`, `all_videos`) |
+| Rumble | Yes | Yes | Yes | - |
 | Uploaded files | Yes | Yes | Yes (`include_scenes` at upload, or `watchFile()`) | - |
+| Direct link to a public audio or video file | - | Yes | Yes, for a video file | - |
+
+A direct link to a file, such as `https://example.com/recordings/meeting.mp4`, is passed like the URL of any other video. `extractVideo` takes it too.
 
 > **Transcript** = fast caption/subtitle extraction. **Transcribe** = speech-to-text via AI models (works when captions are unavailable). **Watch** = what the video shows, scene by scene, next to its transcript, via `vn.watch()`. The same scenes can feed an extraction with `include_scenes: true`.
 
@@ -185,6 +189,32 @@ if (Array.isArray(interview.transcript)) {
 ```
 
 The label tells voices apart, it does not identify people. When the speakers could not be told apart, the transcript comes without labels and `speakers_error` is set (`speakers_not_available`). With `transcript_text: true`, the text has one line per speaker turn, each starting with its label (`A: ...`).
+
+### 2a. Translate a transcript
+
+Pass `translate_to` to `getTranscript` or `transcribe` to also get the transcript in another language. `transcript` stays in the language of the video, and `translation` holds the other one:
+
+```ts
+const { translation, translation_error } = await vn.getTranscript({
+  video_url: 'https://www.youtube.com/watch?v=VIDEO_ID',
+  translate_to: 'fr',
+});
+
+if (translation && Array.isArray(translation.transcript)) {
+  for (const seg of translation.transcript) console.log(`[${seg.start.toFixed(1)}s] ${seg.text}`);
+  // [0.0s] Bonjour à tous.
+} else if (translation_error) {
+  console.log(translation_error.error); // e.g. 'translation_not_available'
+}
+```
+
+- **One segment for each segment:** the translation has the times and the `speaker` of the original, so it can be used as subtitles. With `transcript_text: true`, both are one text.
+- **`translation.source_language`** is the main language of the video, `null` when it could not be told. When it is the language you ask for, `translation` holds the words of the video as they are.
+- **A translation never costs you the transcript.** When it could not be made, the call succeeds without `translation`, and `translation_error` says why: `translation_not_available` (try again later) or `insufficient_credits`.
+- **All the videos of a post:** with `all_videos: true`, each video has its own `translation`.
+- **Languages:** `ar`, `bg`, `bn`, `ca`, `cs`, `da`, `de`, `el`, `en`, `es`, `fa`, `fi`, `fr`, `gu`, `he`, `hi`, `hr`, `hu`, `id`, `it`, `ja`, `kn`, `ko`, `ml`, `mr`, `ms`, `nl`, `no`, `pa`, `pl`, `pt`, `ro`, `ru`, `sk`, `sv`, `sw`, `ta`, `te`, `th`, `tl`, `tr`, `uk`, `ur`, `vi`, `zh`. Another code throws `BadRequestError` with `error_code` `'invalid_translate_to'`, and nothing is billed.
+
+What a translation is billed: see the [documentation](https://docs.vidnavigator.com/api-reference/usage-costs).
 
 ### 2b. Watch a video: scenes next to the transcript
 
@@ -1386,8 +1416,8 @@ All methods return a `Promise`. Responses are automatically parsed into typed mo
 
 | Method | Description |
 |--------|-------------|
-| `getTranscript(payload)` | Get a transcript for any supported video; auto-detects the platform from the URL (note: Instagram uses `transcribeVideo`) |
-| `transcribe(urlOrInput, options?)` | Speech-to-text of any length. Input: `video_url`, `transcript_text`, `all_videos` (Instagram carousels), `include_speakers` (a `speaker` label on each segment), `webhook_url`. See [Background jobs](#background-jobs) |
+| `getTranscript(payload)` | Get a transcript for any supported video; auto-detects the platform from the URL (note: Instagram uses `transcribeVideo`). `translate_to` also returns it in another language |
+| `transcribe(urlOrInput, options?)` | Speech-to-text of any length. Input: `video_url`, `transcript_text`, `all_videos` (Instagram carousels), `include_speakers` (a `speaker` label on each segment), `translate_to` (the transcript in another language, in `translation`), `webhook_url`. See [Background jobs](#background-jobs) |
 | `transcribeVideo(payload, options?)` | Same as `transcribe()`, with the original payload shape (`include_usage` in the payload) |
 
 **Common options:** `video_url`, `language`, `metadata_only`, `fallback_to_metadata`, `transcript_text`, `include_usage`
@@ -1617,6 +1647,7 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `VideoInfo` | Video metadata: title, channel, duration, views, likes, published date, keywords, carousel info |
 | `FileInfo` | Uploaded file: name, size, type, duration, status, `namespace_ids`, `namespaces`, and where its scene analysis stands: `scenes_status`, `frames_analyzed`, `scenes_error` |
 | `TranscriptSegment` | Timed segment: `text`, `start`, `end` (seconds), and `speaker` on transcripts asked with `include_speakers` |
+| `TranscriptTranslation` | A transcript in the language asked with `translate_to`: `language`, `source_language`, `transcript` |
 | `Namespace` | Full namespace: id, name, created/updated timestamps |
 | `NamespaceRef` | Lightweight `{ id, name }` reference embedded in file and search responses |
 | `YouTubeListedVideo` | A video as YouTube lists it, from `searchYouTube` (without AI), `listYouTubeSearch`, `listYouTubeLive` and `listYouTubeChannelVideos`: `id`, `url`, `title`, `thumbnail`, `description` (search only), `duration`, `views`, `live_viewers`, `published_text`, `published_at` (ISO date-time worked out from `published_text`), `channel`, `channel_id`, `channel_url`, `is_short`, `is_live`, `is_upcoming`. Fields YouTube does not show are absent |
@@ -1657,6 +1688,15 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `LiveWatchSession` | A real-time watch session on a LIVE, TikTok or YouTube: `id`, `platform` (`'tiktok'` or `'youtube'`), `status` / `isActive`, `end_reason`, `error`, `room`, `max_duration_minutes`, `duration_seconds`, `billed_seconds`, `scenes_count`, `stop_requested`, dates as `Date` |
 | `LiveScene` | What a LIVE shows between `start` and `end`: `seq`, `description`, `on_screen_text`, `timestamp` as a `Date` |
 | `TweetStatement` | Structured X/Twitter claim analysis, topics, entities, tone, intent, and source text; with `include_scenes`, `frames_analyzed` and `scenes_error` |
+
+## What's new in 5.6.0
+
+*2027-01-02*
+
+- **[Transcripts in another language](#2a-translate-a-transcript):** `getTranscript({ video_url, translate_to: 'fr' })` and `transcribe({ video_url, translate_to: 'fr' })` also return the transcript in the language you choose, among 45, in `translation`: one segment for each segment, with the same times and `speaker`. `transcript` does not change. Also on `transcribe.submit()`, on `transcribeVideo()`, and on each video of a carousel.
+- **`translation_error`** (`error`, `message`), when the transcript could not be translated: the rest of the result is complete. New types: `TranscriptTranslation`, `TranslationError`.
+- **Direct links to files:** `video_url` also takes a direct link to a public audio or video file, such as `https://example.com/recordings/meeting.mp4`, in `transcribe` and `extractVideo`, and to a video file in `watch`. This comes from the API: earlier versions of the SDK can use it too.
+- `openapi.json`: the current one.
 
 ## What's new in 5.5.0
 

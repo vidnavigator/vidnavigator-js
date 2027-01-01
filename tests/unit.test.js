@@ -1039,6 +1039,8 @@ async function runClientMethodTests() {
         data: {
           video_info: { title: 'Any', url: data.video_url },
           transcript: 'hello',
+          ...(data.translate_to === 'fr' ? { translation: { language: 'fr', source_language: 'en', transcript: [{ text: 'Salut', start: 0, end: 1 }] } } : {}),
+          ...(data.translate_to === 'de' ? { translation_error: { error: 'insufficient_credits', message: 'Not enough credits.' } } : {}),
         },
         usage: data.include_usage
           ? {
@@ -1198,6 +1200,13 @@ async function runClientMethodTests() {
   assert(calls[calls.length - 1].data.include_usage === true, 'getTranscript sends include_usage in body');
   assert(tr.usage instanceof sdk.UsageBlock, 'getTranscript parses usage as UsageBlock');
   assert(tr.usage.total_credits === 1, 'getTranscript usage.total_credits');
+  assert(!('translation' in tr) && !('translation_error' in tr), 'getTranscript without translate_to: no translation');
+  const inFrench = await client.getTranscript({ video_url: 'https://twitter.com/u/status/1', translate_to: 'fr' });
+  assert(calls[calls.length - 1].data.translate_to === 'fr', 'getTranscript sends translate_to');
+  assert(inFrench.translation.language === 'fr' && inFrench.translation.transcript[0].text === 'Salut' && inFrench.translation.transcript[0] instanceof sdk.TranscriptSegment, 'getTranscript: translation');
+  assert(inFrench.transcript.length > 0 && !('translation_error' in inFrench), 'getTranscript with translate_to: the transcript is still there');
+  const notTranslated = await client.getTranscript({ video_url: 'https://twitter.com/u/status/1', translate_to: 'de' });
+  assert(notTranslated.translation_error.error === 'insufficient_credits' && !('translation' in notTranslated), 'getTranscript: translation_error');
 
   const submitted = await client.submitTikTokProfileScrape({ profile_url: 'https://www.tiktok.com/@tiktok' });
   assert(submitted instanceof sdk.TikTokProfileScrapeSubmission, 'submitTikTokProfileScrape parses submission');
@@ -1705,6 +1714,62 @@ async function runOperationTests() {
     assert(sent() === JSON.stringify({ video_url, all_videos: true, include_speakers: true }), 'transcribe sends include_speakers with all_videos');
     assert(videos[0].transcript.map((s) => s.speaker).join() === 'A,B' && !('speakers_error' in videos[0]), 'CarouselVideoResult: the labels of a video');
     assert(videos[1].speakers_error.error === 'speakers_not_available' && videos[1].transcript.every((s) => !('speaker' in s)), 'CarouselVideoResult.speakers_error');
+  }
+
+  // ── translate_to: sent only when given, translation and translation_error exposed ──
+  {
+    const video_url = 'https://x.com/v';
+    const video_info = { title: 'Interview' };
+    const english = [{ text: 'Who is with us?', start: 0, end: 1.5, speaker: 'A' }, { text: 'Hi.', start: 1.6, end: 2, speaker: 'B' }];
+    const french = [{ ...english[0], text: 'Qui est avec nous ?' }, { ...english[1], text: 'Salut.' }];
+    const translation = { language: 'fr', source_language: 'en', transcript: french };
+    const translation_error = {
+      error: 'translation_not_available',
+      message: 'The transcript could not be translated this time. It is returned in its own language.',
+    };
+    const plan = (result) => api.plan([{ task_status: 'completed', result }]);
+    const sent = () => JSON.stringify(api.calls.filter((c) => c.url === '/transcribe/async').pop().data);
+    const ways = {
+      'transcribe()': (input) => client.transcribe(input, FAST),
+      'transcribe.submit()': async (input) => (await client.transcribe.submit(input)).result(FAST),
+      'transcribeVideo()': (input) => client.transcribeVideo(input, FAST),
+    };
+
+    for (const [name, run] of Object.entries(ways)) {
+      plan({ video_info, transcript: english, translation });
+      const told = await run({ video_url, include_speakers: true, translate_to: 'fr' });
+      assert(sent() === JSON.stringify({ video_url, include_speakers: true, translate_to: 'fr' }), `${name} sends translate_to`, sent());
+      assert(told.transcript[1].text === 'Hi.' && told.translation.transcript[1].text === 'Salut.', `${name}: the translation beside the transcript`);
+      assert(told.translation.transcript[0] instanceof sdk.TranscriptSegment && JSON.stringify(told.translation) === JSON.stringify(translation), `${name}: the translation has the times and the speakers`);
+      assert(!('translation_error' in told), `${name}: no translation_error when it was translated`);
+
+      plan({ video_info, transcript: english, translation_error });
+      const untold = await run({ video_url, translate_to: 'fr' });
+      assert(JSON.stringify(untold.translation_error) === JSON.stringify(translation_error) && !('translation' in untold), `${name}: translation_error`);
+      assert(untold.transcript.length === 2, `${name}: with translation_error, the transcript is returned`);
+
+      for (const input of [{ video_url }, { video_url, translate_to: undefined }]) {
+        plan({ video_info, transcript: english });
+        const without = await run(input);
+        assert(sent() === JSON.stringify({ video_url }), `${name} does not send translate_to when it is ${'translate_to' in input ? 'undefined' : 'left out'}`);
+        assert(!('translation' in without) && !('translation_error' in without), `${name}: without the option, the result is what it was`);
+      }
+    }
+
+    plan({ video_info, transcript: 'Hi.', translation: { language: 'fr', source_language: null, transcript: 'Salut.' } });
+    const text = await client.transcribe({ video_url, transcript_text: true, translate_to: 'fr' }, FAST);
+    assert(text.transcript === 'Hi.' && text.translation.transcript === 'Salut.' && text.translation.source_language === null, 'transcribe: with transcript_text, both are one text');
+
+    plan({
+      carousel_info: { video_count: 2 },
+      videos: [
+        { index: 1, status: 'success', transcript: english, translation },
+        { index: 2, status: 'success', transcript: english, translation_error },
+      ],
+    });
+    const { videos } = await client.transcribe({ video_url, all_videos: true, translate_to: 'fr' }, FAST);
+    assert(videos[0].translation.transcript[1].text === 'Salut.' && !('translation_error' in videos[0]), 'CarouselVideoResult.translation');
+    assert(videos[1].translation_error.error === 'translation_not_available' && !('translation' in videos[1]), 'CarouselVideoResult.translation_error');
   }
 
   // ── tweetStatement with include_scenes: sent only when true ──
