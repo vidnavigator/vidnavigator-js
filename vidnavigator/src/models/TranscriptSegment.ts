@@ -30,6 +30,49 @@ export function transcriptFromJSON(
   return raw.map((s) => TranscriptSegment.fromJSON(s));
 }
 
+/** A transcript in the language asked with `translate_to`. */
+export interface TranscriptTranslation {
+  /** The language of this translation (2-letter code). */
+  language?: string;
+  /**
+   * The main language of the video, `null` when it could not be told. When it is the language asked,
+   * `transcript` holds the words of the video as they are.
+   */
+  source_language?: string | null;
+  /**
+   * One segment for each segment of the original, with the same times and `speaker`, or one text with
+   * `transcript_text: true`.
+   */
+  transcript: TranscriptOutput;
+}
+
+/**
+ * Why a transcript asked with `translate_to` has no `translation`: `translation_not_available` (it
+ * could not be translated this time) or `insufficient_credits`.
+ */
+export interface TranslationError {
+  error?: string;
+  message?: string;
+}
+
+/** What `translate_to` adds beside a transcript, as the API sends it. */
+export interface TranslationJSON {
+  translation?: { language?: string; source_language?: string | null; transcript: TranscriptOutputJSON };
+  translation_error?: TranslationError;
+}
+
+/** What `translate_to` adds beside a transcript; nothing when the API sent nothing. */
+export function translationFromJSON(json: TranslationJSON): {
+  translation?: TranscriptTranslation;
+  translation_error?: TranslationError;
+} {
+  const { translation, translation_error } = json;
+  return {
+    ...(translation ? { translation: { ...translation, transcript: transcriptFromJSON(translation.transcript)! } } : {}),
+    ...(translation_error ? { translation_error } : {}),
+  };
+}
+
 /**
  * Represents a single segment of a video or audio transcript.
  */

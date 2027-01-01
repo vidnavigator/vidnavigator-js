@@ -7,6 +7,10 @@ import {
   TranscriptSegmentJSON,
   TranscriptOutput,
   SpeakersError,
+  TranscriptTranslation,
+  TranslationError,
+  TranslationJSON,
+  translationFromJSON,
   transcriptFromJSON,
   FileInfo,
   FileInfoJSON,
@@ -152,7 +156,7 @@ export type { FetchLike, FetchLikeResponse, FetchLikeReader } from './sse';
 export type { TaskStatus, PollableTask, PollOptions, JobOperation, SubmitOptions, RunOptions, JobInfo } from './jobs';
 
 /** SDK version (keep in sync with package.json) */
-export const SDK_VERSION = '5.5.0';
+export const SDK_VERSION = '5.6.0';
 
 /**
  * A LIVE room, and the start of a LIVE transcription or watch (TikTok or YouTube), usually answer in 1-5 s,
@@ -199,6 +203,11 @@ export type TranscriptRequestPayload = {
   metadata_only?: boolean;
   fallback_to_metadata?: boolean;
   transcript_text?: boolean;
+  /**
+   * Also return the transcript in this language, in `translation`: a 2-letter code, such as `'fr'`.
+   * `transcript` stays in the language of the video. Ignored with `metadata_only: true`.
+   */
+  translate_to?: string;
   include_usage?: boolean;
 };
 
@@ -212,6 +221,11 @@ export type TranscribeVideoPayload = {
    * speaker turn, each starting with its label (`A: ...`). Default `false`.
    */
   include_speakers?: boolean;
+  /**
+   * Also return the transcript in this language, in `translation`: a 2-letter code, such as `'fr'`.
+   * `transcript` stays in the language of the video.
+   */
+  translate_to?: string;
   include_usage?: boolean;
 } & WebhookOption;
 
@@ -234,6 +248,11 @@ export type TranscribeInput = {
    * speaker turn, each starting with its label (`A: ...`). Default `false`.
    */
   include_speakers?: boolean;
+  /**
+   * Also return the transcript in this language, in `translation`: a 2-letter code, such as `'fr'`.
+   * `transcript` stays in the language of the video.
+   */
+  translate_to?: string;
 } & WebhookOption;
 
 /** Input for {@link VidNavigatorClient.watch}. A plain string is treated as `video_url`. */
@@ -306,6 +325,13 @@ export type TweetStatementInput = {
 export type TranscriptResult = {
   video_info: VideoInfo;
   transcript: TranscriptOutput;
+  /**
+   * Present only with `translate_to`, when something is said in the video: the transcript in that
+   * language. Absent when it could not be translated: see `translation_error`.
+   */
+  translation?: TranscriptTranslation;
+  /** Present only with `translate_to`, when the transcript could not be translated: why. */
+  translation_error?: TranslationError;
   usage?: UsageBlock;
 };
 
@@ -319,6 +345,13 @@ export type TranscribeVideoSingleResult = {
    * `transcript` then comes without `speaker` labels.
    */
   speakers_error?: SpeakersError;
+  /**
+   * Present only with `translate_to`, when something is said in the video: the transcript in that
+   * language. Absent when it could not be translated: see `translation_error`.
+   */
+  translation?: TranscriptTranslation;
+  /** Present only with `translate_to`, when the transcript could not be translated: why. */
+  translation_error?: TranslationError;
   usage?: UsageBlock;
 };
 
@@ -708,12 +741,12 @@ export type ExtractFileDataMultipartPayload = {
 
 function parseTranscribeData(
   inner:
-    | {
+    | ({
         video_info: VideoInfoJSON;
         transcript: TranscriptSegmentJSON[] | string;
         transcript_error?: WatchTranscriptError;
         speakers_error?: SpeakersError;
-      }
+      } & TranslationJSON)
     | { carousel_info: CarouselInfoJSON; videos: CarouselVideoResultJSON[] },
   usage?: UsageBlock
 ): TranscribeVideoResult {
@@ -729,12 +762,13 @@ function parseTranscribeData(
     transcript: TranscriptSegmentJSON[] | string;
     transcript_error?: WatchTranscriptError;
     speakers_error?: SpeakersError;
-  };
+  } & TranslationJSON;
   return {
     video_info: VideoInfo.fromJSON(single.video_info),
     transcript: transcriptFromJSON(single.transcript)!,
     ...(single.transcript_error ? { transcript_error: single.transcript_error } : {}),
     ...(single.speakers_error ? { speakers_error: single.speakers_error } : {}),
+    ...translationFromJSON(single),
     usage,
   };
 }
@@ -1257,12 +1291,13 @@ export class VidNavigatorClient {
       ApiSuccessResponse<{
         video_info: VideoInfoJSON;
         transcript: TranscriptSegmentJSON[] | string;
-      }>
+      } & TranslationJSON>
     >('POST', '/transcript', payload);
 
     return {
       video_info: VideoInfo.fromJSON(response.data.video_info),
       transcript: transcriptFromJSON(response.data.transcript)!,
+      ...translationFromJSON(response.data),
       usage: response.usage ? UsageBlock.fromJSON(response.usage) : undefined,
     };
   }

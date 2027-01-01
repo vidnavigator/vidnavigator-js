@@ -1,10 +1,19 @@
 import { VideoInfo, VideoInfoJSON } from './VideoInfo';
 import { WatchTranscriptError } from './Watch';
-import { SpeakersError, transcriptFromJSON, TranscriptOutput, TranscriptOutputJSON } from './TranscriptSegment';
+import {
+  SpeakersError,
+  transcriptFromJSON,
+  TranscriptOutput,
+  TranscriptOutputJSON,
+  TranscriptTranslation,
+  TranslationError,
+  TranslationJSON,
+  translationFromJSON,
+} from './TranscriptSegment';
 
 export type { TranscriptOutputJSON };
 
-export interface CarouselVideoResultJSON {
+export interface CarouselVideoResultJSON extends TranslationJSON {
   index?: number;
   status?: 'success' | 'error';
   video_info?: VideoInfoJSON;
@@ -27,6 +36,10 @@ export class CarouselVideoResult {
    * `transcript` then comes without `speaker` labels.
    */
   speakers_error?: SpeakersError;
+  /** Present only with `translate_to`: the transcript of this video in that language. */
+  translation?: TranscriptTranslation;
+  /** Present only with `translate_to`, when the transcript could not be translated: why. */
+  translation_error?: TranslationError;
   error?: string;
   message?: string;
 
@@ -37,6 +50,8 @@ export class CarouselVideoResult {
     transcript?: TranscriptOutput;
     transcript_error?: WatchTranscriptError;
     speakers_error?: SpeakersError;
+    translation?: TranscriptTranslation;
+    translation_error?: TranslationError;
     error?: string;
     message?: string;
   }>) {
@@ -51,6 +66,7 @@ export class CarouselVideoResult {
       transcript: transcriptFromJSON(json.transcript),
       ...(json.transcript_error ? { transcript_error: json.transcript_error } : {}),
       ...(json.speakers_error ? { speakers_error: json.speakers_error } : {}),
+      ...translationFromJSON(json),
       error: json.error,
       message: json.message,
     });
