@@ -7544,7 +7544,7 @@
     "/upload/file": {
       "post": {
         "summary": "Upload a file for analysis",
-        "description": "Upload a new audio or video file for analysis and start processing.\n\n**Supported formats:**\n- Video: mp4, webm, mov, avi, wmv, flv, mkv\n- Audio: m4a, mp3, mpeg, mpga, wav\n\n**Processing options:**\n- `wait_for_completion=false` (default): Returns immediately, processing happens in background\n- `wait_for_completion=true`: Waits for complete processing before returning response\n\n**Scenes:** set `include_scenes=true` to also analyze the picture of a video file (what it shows, with the text readable on screen), next to its transcription. Follow `file_info.scenes_status` on `GET /file/{file_id}`; the scenes are returned there once it is `completed`. An audio file has no picture: its `scenes_status` ends as `failed` with `frames_not_available`. For a file already uploaded, use `POST /watch/file`.\n\n**Size:** files up to 500 MB. A larger file is refused with `413`.",
+        "description": "Upload a new audio or video file for analysis and start processing.\n\n**Supported formats:**\n- Video: mp4, webm, mov, avi, wmv, flv, mkv\n- Audio: m4a, mp3, mpeg, mpga, wav\n\n**Processing options:**\n- `wait_for_completion=false` (default): Returns immediately, processing happens in background\n- `wait_for_completion=true`: Waits for complete processing before returning response\n\n**Scenes:** set `include_scenes=true` to also analyze the picture of a video file (what it shows, with the text readable on screen), next to its transcription. Follow `file_info.scenes_status` on `GET /file/{file_id}`; the scenes are returned there once it is `completed`. An audio file has no picture: its `scenes_status` ends as `failed` with `frames_not_available`. For a file already uploaded, use `POST /watch/file`.\n\n**Speakers:** set `include_speakers=true` to add a `speaker` label (`A`, `B`...) to each segment of the transcript, to tell the voices of the file apart. The choice is made at the upload, and `POST /file/{file_id}/retry` keeps it.\n\n**Size:** files up to 500 MB. A larger file is refused with `413`.",
         "operationId": "uploadFile",
         "tags": [
           "Files"
@@ -7591,6 +7591,15 @@
                     ],
                     "default": "false",
                     "description": "If 'true', the scenes of the file (what its picture shows) are analyzed as well. Video files only."
+                  },
+                  "include_speakers": {
+                    "type": "string",
+                    "enum": [
+                      "true",
+                      "false"
+                    ],
+                    "default": "false",
+                    "description": "If 'true', a `speaker` label (`A`, `B`...) is added to each segment of the transcript returned by `GET /file/{file_id}`, to tell the voices of the file apart. It does not identify a person. Labels belong to one transcription: the same person can get another letter in another file. Designed for up to 8 speakers."
                   }
                 }
               }
@@ -7687,7 +7696,7 @@
             }
           },
           "400": {
-            "description": "No file sent (`missing_file`, `no_selected_file`) or a file type that is not accepted (`invalid_file_type`).",
+            "description": "No file sent (`missing_file`, `no_selected_file`), a file type that is not accepted (`invalid_file_type`), or an `include_speakers` that is not a boolean (`invalid_include_speakers`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7704,7 +7713,8 @@
                       "enum": [
                         "missing_file",
                         "no_selected_file",
-                        "invalid_file_type"
+                        "invalid_file_type",
+                        "invalid_include_speakers"
                       ]
                     },
                     "error_code": {
@@ -7909,7 +7919,7 @@
             "name": "transcript_text",
             "in": "query",
             "required": false,
-            "description": "When true, returns the transcript as a single plain-text string instead of an array of segments (only when transcript is available).",
+            "description": "When true, returns the transcript as a single plain-text string instead of an array of segments (only when transcript is available). When the segments have a `speaker` label, the text has one line per speaker turn, each starting with its label (`A: ...`).",
             "schema": {
               "type": "boolean",
               "default": false
@@ -7951,6 +7961,20 @@
                             "message": {
                               "type": "string",
                               "example": "No speech was found in this file."
+                            }
+                          }
+                        },
+                        "speakers_error": {
+                          "type": "object",
+                          "description": "Present only when the speakers of the file were asked (`include_speakers=true` at the upload, or a file uploaded from the web app) and could not be told apart: `transcript` is then returned without `speaker` labels.",
+                          "properties": {
+                            "error": {
+                              "type": "string",
+                              "example": "speakers_not_available"
+                            },
+                            "message": {
+                              "type": "string",
+                              "example": "The speakers of this file could not be told apart. The transcript is returned without speaker labels."
                             }
                           }
                         },
@@ -13580,7 +13604,7 @@
           },
           "speaker": {
             "type": "string",
-            "description": "Present only on transcripts asked with `include_speakers` (`POST /transcribe`, `POST /transcribe/async`, `POST /watch`, `POST /watch/async`): a label (`A`, `B`...) that tells the voices of the video apart. It does not identify a person, and labels belong to one transcription: the same person can get another letter in another video.",
+            "description": "Present only on transcripts asked with `include_speakers` (`POST /transcribe`, `POST /transcribe/async`, `POST /watch`, `POST /watch/async`, `POST /upload/file`), and on the files uploaded from the web app: a label (`A`, `B`...) that tells the voices of the video or the file apart. It does not identify a person, and labels belong to one transcription: the same person can get another letter in another video.",
             "example": "A"
           }
         }

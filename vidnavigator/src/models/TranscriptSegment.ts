@@ -7,7 +7,7 @@ export interface TranscriptSegmentJSON {
 
 /**
  * Why a transcript asked with `include_speakers` has no `speaker` labels
- * (`speakers_not_available`: the speakers of the video could not be told apart).
+ * (`speakers_not_available`: the speakers of the video or the file could not be told apart).
  */
 export interface SpeakersError {
   error?: string;
@@ -41,9 +41,9 @@ export class TranscriptSegment {
   /** The end time of the segment in seconds. */
   end: number;
   /**
-   * Only on transcripts asked with `include_speakers` (transcriptions, watched videos): a label
-   * (`'A'`, `'B'`, ...) that tells the voices of the video apart. It does not identify a person.
-   * Absent otherwise.
+   * Only on transcripts asked with `include_speakers` (transcriptions, watched videos, uploaded
+   * files), and on the files uploaded from the web app: a label (`'A'`, `'B'`, ...) that tells the
+   * voices of the video or the file apart. It does not identify a person. Absent otherwise.
    */
   speaker?: string;
 
