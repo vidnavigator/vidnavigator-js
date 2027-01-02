@@ -2204,6 +2204,56 @@ async function runScenesTests() {
     assert(!('speakers_error' in without) && same(without.transcript, segments), 'getFile: without the option, the result is what it was');
   }
 
+  // ── uploadFile with source_url: the link of a file, in place of the file ──
+  {
+    const source_url = 'https://example.com/recordings/meeting.mp4';
+    const file_info = { id: 'linked', name: 'meeting.mp4', status: 'processing', source_url };
+    const refused = (error, message = 'Why the link is refused.') => ({ status: 'error', error, error_code: error, message });
+    http.on('POST /upload/file', [201, {
+      status: 'success', file_id: 'linked', file_name: 'meeting.mp4', file_status: 'processing',
+      message: 'File link accepted successfully. Processing in progress...', data: { file_info },
+    }]);
+
+    const linked = await client.uploadFile({ source_url });
+    assert(http.last().url === '/upload/file' && same(http.last().data, { source_url }), 'uploadFile sends the link as source_url, without a file', JSON.stringify(http.last().data));
+    assert(http.last().headers === undefined, 'uploadFile sends a link as JSON, not as a form');
+    assert(linked.file_id === 'linked' && linked.file_status === 'processing', 'uploadFile with a link: the same answer as with a file');
+    assert(linked.file_info instanceof sdk.FileInfo && linked.file_info.source_url === source_url, 'uploadFile with a link: file_info.source_url');
+
+    const options = { source_url, wait_for_completion: true, namespace_ids: ['ns1', 'ns2'], include_scenes: true, include_speakers: true };
+    await client.uploadFile(options);
+    assert(same(http.last().data, options), 'uploadFile sends the other options beside the link', JSON.stringify(http.last().data));
+
+    const before = http.calls.length;
+    for (const [label, given] of [
+      ['a file and a link', { filePath: __filename, source_url }],
+      ['neither a file nor a link', { include_speakers: true }],
+      ['an empty path and an empty link', { filePath: '', source_url: '' }],
+      ['no options', undefined],
+    ]) {
+      const e = await client.uploadFile(given).then(() => null, (err) => err);
+      assert(e instanceof sdk.VidNavigatorError && e.message === 'Pass exactly one of filePath or source_url', `uploadFile with ${label}: refused`, e && `${e.name}: ${e.message}`);
+    }
+    assert(http.calls.length === before, 'uploadFile with a file and a link, or neither: nothing is sent');
+
+    for (const code of ['invalid_url', 'unsupported_url', 'source_url_unavailable', 'invalid_file_type', 'file_too_large']) {
+      http.on('POST /upload/file', [400, refused(code)]);
+      const e = await client.uploadFile({ source_url }).catch((err) => err);
+      assert(e instanceof sdk.BadRequestError && e.status_code === 400 && e.error_code === code && e.error_message === 'Why the link is refused.', `uploadFile with a link, ${code}: BadRequestError`, e && `${e.name}: ${e.error_code}`);
+    }
+    http.on('POST /upload/file', [429, refused('too_many_active_jobs')]);
+    http.on('POST /file/linked/retry', [429, refused('too_many_active_jobs')]);
+    for (const [label, call] of [['uploadFile', () => client.uploadFile({ source_url })], ['retryFileProcessing', () => client.retryFileProcessing('linked')]]) {
+      const e = await call().catch((err) => err);
+      assert(e instanceof sdk.TooManyActiveJobsError && e.status_code === 429, `${label}, too many links at once: TooManyActiveJobsError`, e && `${e.name}: ${e.error_code}`);
+    }
+
+    http.on('GET /file/linked', [200, { status: 'success', data: { file_info: { ...file_info, status: 'failed', error_message: 'Why the file did not arrive.' } } }]);
+    const { file_info: late } = await client.getFile('linked');
+    assert(late.status === 'failed' && late.error_message === 'Why the file did not arrive.' && late.source_url === source_url, 'getFile: a link that gave no file ends as failed, with its error_message and source_url');
+    assert(sdk.FileInfo.fromJSON({ id: 'f', name: 'meeting.mp4', status: 'completed' }).source_url === undefined, 'FileInfo of an uploaded file has no source_url');
+  }
+
   // ── getFile: scenes_status, and the scenes once completed ──
   http.on(`GET /file/${fx.AUDIO_FILE_ID}`, [200, fx.getAudioFile]);
   const audio = await client.getFile(fx.AUDIO_FILE_ID);

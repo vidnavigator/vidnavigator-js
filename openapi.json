@@ -8273,7 +8273,7 @@
     "/upload/file": {
       "post": {
         "summary": "Upload a file for analysis",
-        "description": "Upload a new audio or video file for analysis and start processing.\n\n**Supported formats:**\n- Video: mp4, webm, mov, avi, wmv, flv, mkv\n- Audio: m4a, mp3, mpeg, mpga, wav\n\n**Processing options:**\n- `wait_for_completion=false` (default): Returns immediately, processing happens in background\n- `wait_for_completion=true`: Waits for complete processing before returning response\n\n**Scenes:** set `include_scenes=true` to also analyze the picture of a video file (what it shows, with the text readable on screen), next to its transcription. Follow `file_info.scenes_status` on `GET /file/{file_id}`; the scenes are returned there once it is `completed`. An audio file has no picture: its `scenes_status` ends as `failed` with `frames_not_available`. For a file already uploaded, use `POST /watch/file`.\n\n**Speakers:** set `include_speakers=true` to add a `speaker` label (`A`, `B`...) to each segment of the transcript, to tell the voices of the file apart. The choice is made at the upload, and `POST /file/{file_id}/retry` keeps it.\n\n**Size:** files up to 500 MB. A larger file is refused with `413`.",
+        "description": "Upload a new audio or video file for analysis and start processing. Send the file itself (`file`), or a link to it (`source_url`).\n\n**From a link:** give `source_url`, such as `https://example.com/recordings/meeting.mp4`, in the form or in a JSON body. It must lead to the file itself, without a sign-in, and stay valid until the file has been fetched. The page of a video on YouTube, TikTok or another platform is not a file: use `POST /transcribe` or `POST /watch` for it. The file is `processing` at once: it is fetched, then processed like an uploaded one. A link that clearly gives no file is refused with `400`. When that is only found out later, the file ends as `failed`, and its `error_message` says why; `POST /file/{file_id}/retry` fetches it again.\n\n**Supported formats:**\n- Video: mp4, webm, mov, avi, wmv, flv, mkv\n- Audio: m4a, mp3, mpeg, mpga, wav\n\n**Processing options:**\n- `wait_for_completion=false` (default): Returns immediately, processing happens in background\n- `wait_for_completion=true`: Waits for complete processing before returning response\n\n**Scenes:** set `include_scenes=true` to also analyze the picture of a video file (what it shows, with the text readable on screen), next to its transcription. Follow `file_info.scenes_status` on `GET /file/{file_id}`; the scenes are returned there once it is `completed`. An audio file has no picture: its `scenes_status` ends as `failed` with `frames_not_available`. For a file already uploaded, use `POST /watch/file`.\n\n**Speakers:** set `include_speakers=true` to add a `speaker` label (`A`, `B`...) to each segment of the transcript, to tell the voices of the file apart. The choice is made at the upload, and `POST /file/{file_id}/retry` keeps it.\n\n**Size:** an uploaded file up to 500 MB (a larger one is refused with `413`), and the file of a link up to 5 GB.",
         "operationId": "uploadFile",
         "tags": [
           "Files"
@@ -8284,14 +8284,18 @@
             "multipart/form-data": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "file"
-                ],
+                "description": "Exactly one of `file` and `source_url`.",
                 "properties": {
                   "file": {
                     "type": "string",
                     "format": "binary",
                     "description": "The audio or video file to upload"
+                  },
+                  "source_url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "The direct link of an audio or video file, in place of `file`.",
+                    "example": "https://example.com/recordings/meeting.mp4"
                   },
                   "wait_for_completion": {
                     "type": "string",
@@ -8332,12 +8336,54 @@
                   }
                 }
               }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "source_url"
+                ],
+                "properties": {
+                  "source_url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "The direct link of the audio or video file.",
+                    "example": "https://example.com/recordings/meeting.mp4"
+                  },
+                  "wait_for_completion": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "If true, waits until processing is complete before returning response"
+                  },
+                  "namespace_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Optional namespace IDs to assign the file to."
+                  },
+                  "include_scenes": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "If true, the scenes of the file (what its picture shows) are analyzed as well. Video files only."
+                  },
+                  "include_speakers": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "If true, a `speaker` label is added to each segment of the transcript, as in the form."
+                  }
+                }
+              },
+              "example": {
+                "source_url": "https://example.com/recordings/meeting.mp4",
+                "include_speakers": true
+              }
             }
           }
         },
         "responses": {
           "201": {
-            "description": "File uploaded successfully",
+            "description": "File uploaded, or its link accepted",
             "content": {
               "application/json": {
                 "schema": {
@@ -8425,7 +8471,7 @@
             }
           },
           "400": {
-            "description": "No file sent (`missing_file`, `no_selected_file`), a file type that is not accepted (`invalid_file_type`), or an `include_speakers` that is not a boolean (`invalid_include_speakers`).",
+            "description": "Neither a file nor a link sent (`missing_file`, `no_selected_file`, or `request_body_required` for an empty or unreadable JSON body), both at once (`invalid_parameter`), a file type that is not accepted (`invalid_file_type`), or an `include_speakers` that is not a boolean (`invalid_include_speakers`).\n\nFor a `source_url`:\n- `invalid_url`: not a complete `http://` or `https://` link, or one that holds a user name or a password\n- `unsupported_url`: an address that is not public, or the page or a file of a video platform\n- `source_url_unavailable`: the server of the link does not have the file, or refuses to give it (an expired link, a sign-in)\n- `invalid_file_type`: the link leads to a web page, or to a file that is not one of the supported formats\n- `file_too_large`: the file is larger than 5 GB",
             "content": {
               "application/json": {
                 "schema": {
@@ -8442,8 +8488,14 @@
                       "enum": [
                         "missing_file",
                         "no_selected_file",
+                        "request_body_required",
+                        "invalid_parameter",
                         "invalid_file_type",
-                        "invalid_include_speakers"
+                        "invalid_include_speakers",
+                        "invalid_url",
+                        "unsupported_url",
+                        "source_url_unavailable",
+                        "file_too_large"
                       ]
                     },
                     "error_code": {
@@ -8505,7 +8557,44 @@
             "$ref": "#/components/responses/AccessDenied"
           },
           "429": {
-            "$ref": "#/components/responses/RateLimitExceeded"
+            "description": "Too many files already being fetched from a link for this account (`too_many_active_jobs`): wait for one to finish. `POST /file/{file_id}/retry` answers it too, for a file that has to be fetched again. Or too many requests (`rate_limit_exceeded`, see `Retry-After`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "error"
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "too_many_active_jobs",
+                        "rate_limit_exceeded"
+                      ]
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "description": "Same as `error`."
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "With `rate_limit_exceeded`: seconds to wait before the next call.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           }
         }
       }
@@ -14278,6 +14367,10 @@
           "error_message": {
             "type": "string",
             "description": "Error message if processing failed"
+          },
+          "source_url": {
+            "type": "string",
+            "description": "The link the file was given as (`source_url` on `POST /upload/file`). Absent for a file that was uploaded."
           },
           "scenes_status": {
             "type": "string",

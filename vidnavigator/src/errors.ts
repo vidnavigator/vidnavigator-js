@@ -50,6 +50,8 @@ export class AuthenticationError extends VidNavigatorError {
 /**
  * Raised on HTTP 400 errors (invalid parameters). `error_code` says which: `missing_parameter`,
  * `invalid_parameter`, `invalid_url`, `invalid_cursor` (a `cursor` from another call, or altered)...
+ * On `uploadFile` with a `source_url` that gives no file: `source_url_unavailable`,
+ * `unsupported_url`, `invalid_file_type` or `file_too_large`.
  */
 export class BadRequestError extends VidNavigatorError {
   constructor(message: string, status_code?: number, error_code?: string, error_message?: string, details?: any) {
@@ -181,7 +183,9 @@ export class InsufficientCreditsError extends PaymentRequiredError {
 /**
  * Raised when an async job could not be submitted because too many jobs are already running
  * for this account (HTTP 429, `too_many_active_jobs`). No task is created; retry once some
- * of your running jobs finish. Extends `RateLimitExceededError`.
+ * of your running jobs finish. Also raised by `uploadFile` with a `source_url`, and by
+ * `retryFileProcessing` for a file given as a link, when too many files given as links are still
+ * on their way: retry once one of them has arrived. Extends `RateLimitExceededError`.
  */
 export class TooManyActiveJobsError extends RateLimitExceededError {
   constructor(message: string, status_code?: number, error_code?: string, error_message?: string, details?: any) {
