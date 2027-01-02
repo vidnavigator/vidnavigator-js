@@ -424,7 +424,8 @@ export type UploadFileSuccessResult = {
   status: 'success';
   file_id: string;
   file_name: string;
-  file_status: 'processing' | 'completed';
+  /** When it is `failed`, `file_info.error_message` says why. */
+  file_status: 'processing' | 'completed' | 'failed' | 'cancelled';
   message: string;
   file_info: FileInfo;
 };
@@ -2006,14 +2007,15 @@ export class VidNavigatorClient {
 
     try {
       const response = await this.client.post<{
-        status: 'success' | 'accepted';
         file_id: string;
         file_name: string;
-        file_status: 'processing' | 'completed';
         message: string;
         note?: string;
         data?: { file_info: FileInfoJSON };
-      }>('/upload/file', payload, { headers });
+      } & (
+        | Pick<UploadFileSuccessResult, 'status' | 'file_status'>
+        | Pick<UploadFileAcceptedResult, 'status' | 'file_status'>
+      )>('/upload/file', payload, { headers });
 
       const body = response.data;
       const fileInfo = body.data?.file_info ? FileInfo.fromJSON(body.data.file_info) : undefined;
@@ -2022,7 +2024,7 @@ export class VidNavigatorClient {
           status: 'accepted',
           file_id: body.file_id,
           file_name: body.file_name,
-          file_status: body.file_status as 'processing',
+          file_status: body.file_status,
           message: body.message,
           note: body.note,
           file_info: fileInfo,

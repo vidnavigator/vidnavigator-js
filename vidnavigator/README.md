@@ -796,7 +796,9 @@ console.log(data);
 // }
 ```
 
-Without `wait_for_completion`, the upload returns right away (`status: 'accepted'`) while the file is processed. Check on it with `getFile()`, then work with it:
+With `wait_for_completion`, `file_status` says how the file ended: `'completed'`, or `'failed'`, for example when a link gave no file in the end. `status` is `'success'`, or `'accepted'` when the wait ran out and the file is still being processed.
+
+Without it, the upload returns right away (`status: 'success'`, `file_status: 'processing'`) while the file is processed. Check on it with `getFile()`, then work with it:
 
 ```ts
 const { file_id } = await vn.uploadFile({ filePath: './interview.mp3' });
@@ -1769,6 +1771,7 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 - **[Upload from a link](#8d-upload-from-a-link):** `uploadFile({ source_url: 'https://example.com/recordings/meeting.mp4' })` takes the link of a public audio or video file in place of the file. It becomes one of your files, with the same options and the same result as a file sent from your computer. `filePath` is now optional: pass exactly one of the two, or a `VidNavigatorError` is thrown before anything is sent.
 - **`source_url`** on `FileInfo`: the link the file was given as, absent for a file that was uploaded.
 - `BadRequestError` also covers a link that gives no file (`source_url_unavailable`, `unsupported_url`, `invalid_url`, `invalid_file_type`, `file_too_large`), and `TooManyActiveJobsError` too many files given as links still on their way.
+- **TypeScript:** the `file_status` returned by `uploadFile()` can also be `'failed'` or `'cancelled'`, as the API sends it.
 - `openapi.json`: this option added.
 
 ## What's new in 5.6.0
