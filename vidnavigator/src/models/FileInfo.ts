@@ -21,6 +21,7 @@ export interface FileInfoJSON {
   original_file_date?: string;
   has_transcript?: boolean;
   error_message?: string;
+  source_url?: string;
   scenes_status?: FileScenesStatus;
   frames_analyzed?: number;
   scenes_error?: ScenesError;
@@ -43,6 +44,8 @@ export class FileInfo {
   original_file_date?: string;
   has_transcript?: boolean;
   error_message?: string;
+  /** The link the file was given as (`source_url` of `uploadFile`). Absent for a file that was uploaded. */
+  source_url?: string;
   /** Where the scene analysis of the file stands. */
   scenes_status?: FileScenesStatus;
   /** Number of frames that were analyzed to produce the scenes. Present when `scenes_status` is `completed`. */
@@ -64,6 +67,7 @@ export class FileInfo {
     this.original_file_date = data.original_file_date;
     this.has_transcript = data.has_transcript;
     this.error_message = data.error_message;
+    this.source_url = data.source_url;
     this.scenes_status = data.scenes_status;
     this.frames_analyzed = data.frames_analyzed;
     this.scenes_error = data.scenes_error;

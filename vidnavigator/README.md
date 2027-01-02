@@ -47,7 +47,7 @@ The official JavaScript/TypeScript SDK for the [VidNavigator Developer API](http
 | Uploaded files | Yes | Yes | Yes (`include_scenes` at upload, or `watchFile()`) | - |
 | Direct link to a public audio or video file | - | Yes | Yes, for a video file | - |
 
-A direct link to a file, such as `https://example.com/recordings/meeting.mp4`, is passed like the URL of any other video. `extractVideo` takes it too.
+A direct link to a file, such as `https://example.com/recordings/meeting.mp4`, is passed like the URL of any other video. `extractVideo` takes it too. To have the file among [your own files](#8d-upload-from-a-link), give its link to `uploadFile` instead.
 
 > **Transcript** = fast caption/subtitle extraction. **Transcribe** = speech-to-text via AI models (works when captions are unavailable). **Watch** = what the video shows, scene by scene, next to its transcript, via `vn.watch()`. The same scenes can feed an extraction with `include_scenes: true`.
 
@@ -769,7 +769,7 @@ if ('carousel_info' in all) {
 
 ### 8. Upload a local file
 
-Upload audio or video files for transcription, extraction, and search. Supported formats: mp4, webm, mov, avi, wmv, flv, mkv, m4a, mp3, mpeg, mpga, wav.
+Upload audio or video files for transcription, extraction, and search. Supported formats: mp4, webm, mov, avi, wmv, flv, mkv, m4a, mp3, mpeg, mpga, wav. A file that is already online can be given by [its link](#8d-upload-from-a-link).
 
 ```ts
 const upload = await vn.uploadFile({
@@ -796,7 +796,9 @@ console.log(data);
 // }
 ```
 
-Without `wait_for_completion`, the upload returns right away (`status: 'accepted'`) while the file is processed. Check on it with `getFile()`, then work with it:
+With `wait_for_completion`, `file_status` says how the file ended: `'completed'`, or `'failed'`, for example when a link gave no file in the end. `status` is `'success'`, or `'accepted'` when the wait ran out and the file is still being processed.
+
+Without it, the upload returns right away (`status: 'success'`, `file_status: 'processing'`) while the file is processed. Check on it with `getFile()`, then work with it:
 
 ```ts
 const { file_id } = await vn.uploadFile({ filePath: './interview.mp3' });
@@ -895,6 +897,20 @@ if (Array.isArray(file.transcript)) {
 The label tells voices apart, it does not identify people. When the speakers could not be told apart, the transcript comes without labels and `speakers_error` is set (`speakers_not_available`). With `getFile(file_id, { transcript_text: true })`, the text has one line per speaker turn, each starting with its label (`A: ...`).
 
 The choice is made at the upload, and `retryFileProcessing()` keeps it. To get the labels of a file uploaded without the option, upload it again.
+
+### 8d. Upload from a link
+
+When the file is already online, give its link in place of the file:
+
+```ts
+const { file_id } = await vn.uploadFile({ source_url: 'https://example.com/recordings/meeting.mp4' });
+```
+
+It becomes one of your files, processed like one sent from your computer, and the other options of `uploadFile()` work the same. Pass `filePath` or `source_url`, not both.
+
+The link must lead to the file itself, without a sign-in, and stay valid while the file is `'processing'`. The page of a video on YouTube, TikTok or another platform is not a file: use `transcribe()` or `watch()` for it.
+
+A link that clearly gives no file throws `BadRequestError`, and its `error_code` says why: `invalid_url`, `unsupported_url`, `source_url_unavailable`, `invalid_file_type` or `file_too_large`. When that is only found out later, the file ends as `'failed'` and `file_info.error_message` says why; `retryFileProcessing(file_id)` tries the link again.
 
 ### 9. Extract structured data
 
@@ -1562,7 +1578,7 @@ See [YouTube LIVE watch in real time](#10g-youtube-live-watch-in-real-time).
 |--------|-------------|
 | `getFiles(query?)` | List uploaded files (paginated). Filter by `status` or `namespace_id` |
 | `getFile(file_id, query?)` | Get file info and transcript, and the `scenes` of the file once `file_info.scenes_status` is `'completed'`. Pass `transcript_text: true` for plain text |
-| `uploadFile(options)` | Upload audio/video. Options: `filePath`, `wait_for_completion`, `namespace_ids`, `include_scenes` (also analyze the scenes of a video file), `include_speakers` (a `speaker` label on each segment of the transcript) |
+| `uploadFile(options)` | Upload audio/video. Options: `filePath` or `source_url` (the link of a public file), exactly one; `wait_for_completion`, `namespace_ids`, `include_scenes` (also analyze the scenes of a video file), `include_speakers` (a `speaker` label on each segment of the transcript) |
 | `watchFile(file_id)` | Start the scene analysis of a file already uploaded (`POST /v1/watch/file` with `{ file_id }`). Returns `{ file_id, scenes_status, message }`, with `scenes_status` `'processing'` or `'completed'` |
 | `deleteFile(file_id)` | Delete a file |
 | `getFileUrl(file_id)` | Get a signed download URL |
@@ -1675,7 +1691,7 @@ try {
 
 | Error Class | HTTP | When |
 |-------------|:----:|------|
-| `BadRequestError` | 400 | Invalid parameters (`invalid_parameter`, `missing_parameter`, `invalid_url`, `invalid_cursor`, ...) |
+| `BadRequestError` | 400 | Invalid parameters (`invalid_parameter`, `missing_parameter`, `invalid_url`, `invalid_cursor`, ...), or a [link](#8d-upload-from-a-link) that gives no file (`source_url_unavailable`, `unsupported_url`, `file_too_large`, ...) |
 | `AuthenticationError` | 401 | Invalid or missing API key |
 | `PaymentRequiredError` | 402 | Any 402. Its two subclasses, `InsufficientCreditsError` and `StorageQuotaExceededError`, say which one |
 | `InsufficientCreditsError` | 402 | Not enough credits (`insufficient_credits`), at job submit or while a job runs. Extends `PaymentRequiredError` |
@@ -1684,7 +1700,7 @@ try {
 | `ScenesNotAvailableError` | 409 | `include_scenes` was asked on an uploaded file that has no scenes to read (`scenes_not_available`). Has `scenes_status` (`'none'`, `'processing'` or `'failed'`) and, when failed, `scenes_error` |
 | `StorageQuotaExceededError` | 402 | The storage of the plan is full (`storage_quota_exceeded`, on upload). A `PaymentRequiredError`, from 3.0.2 |
 | `RateLimitExceededError` | 429 | Too many requests (`rate_limit_exceeded`): see the [rate limits](https://docs.vidnavigator.com/api-reference/rate-limiting) |
-| `TooManyActiveJobsError` | 429 | A job could not start: too many of your jobs are already running (`too_many_active_jobs`). Extends `RateLimitExceededError` |
+| `TooManyActiveJobsError` | 429 | A job could not start: too many of your jobs are already running, or too many files given as [links](#8d-upload-from-a-link) are still on their way (`too_many_active_jobs`): call again once one is finished. Extends `RateLimitExceededError` |
 | `TooManyActiveSessionsError` | 429 | A LIVE transcription or a LIVE watch could not start: your organization's limit of LIVEs transcribed, or watched, at once, TikTok and YouTube together, is reached (`too_many_active_sessions`). Not a `RateLimitExceededError`: stop a session or wait for one to end |
 | `LiveEndedError` | 409 | A LIVE transcription or a LIVE watch could not start: the LIVE is not on air, or the YouTube video is not live now (`live_ended`) |
 | `GeoRestrictedError` | 451 | Content unavailable in your region |
@@ -1702,7 +1718,7 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | Class | Description |
 |-------|-------------|
 | `VideoInfo` | Video metadata: title, channel, duration, views, likes, published date, keywords, carousel info |
-| `FileInfo` | Uploaded file: name, size, type, duration, status, `namespace_ids`, `namespaces`, and where its scene analysis stands: `scenes_status`, `frames_analyzed`, `scenes_error` |
+| `FileInfo` | Uploaded file: name, size, type, duration, status, `source_url` (the link it was given as), `namespace_ids`, `namespaces`, and where its scene analysis stands: `scenes_status`, `frames_analyzed`, `scenes_error` |
 | `TranscriptSegment` | Timed segment: `text`, `start`, `end` (seconds), and `speaker` on transcripts asked with `include_speakers` |
 | `TranscriptTranslation` | A transcript in the language asked with `translate_to`: `language`, `source_language`, `transcript` |
 | `Namespace` | Full namespace: id, name, created/updated timestamps |
@@ -1747,6 +1763,16 @@ All API responses are parsed into typed classes with static `fromJSON()` constru
 | `LiveWatchSession` | A real-time watch session on a LIVE, TikTok or YouTube: `id`, `platform` (`'tiktok'` or `'youtube'`), `status` / `isActive`, `end_reason`, `error`, `room`, `max_duration_minutes`, `duration_seconds`, `billed_seconds`, `scenes_count`, `stop_requested`, dates as `Date` |
 | `LiveScene` | What a LIVE shows between `start` and `end`: `seq`, `description`, `on_screen_text`, `timestamp` as a `Date` |
 | `TweetStatement` | Structured X/Twitter claim analysis, topics, entities, tone, intent, and source text; with `include_scenes`, `frames_analyzed` and `scenes_error` |
+
+## What's new in 5.7.0
+
+*2027-01-02*
+
+- **[Upload from a link](#8d-upload-from-a-link):** `uploadFile({ source_url: 'https://example.com/recordings/meeting.mp4' })` takes the link of a public audio or video file in place of the file. It becomes one of your files, with the same options and the same result as a file sent from your computer. `filePath` is now optional: pass exactly one of the two, or a `VidNavigatorError` is thrown before anything is sent.
+- **`source_url`** on `FileInfo`: the link the file was given as, absent for a file that was uploaded.
+- `BadRequestError` also covers a link that gives no file (`source_url_unavailable`, `unsupported_url`, `invalid_url`, `invalid_file_type`, `file_too_large`), and `TooManyActiveJobsError` too many files given as links still on their way.
+- **TypeScript:** the `file_status` returned by `uploadFile()` can also be `'failed'` or `'cancelled'`, as the API sends it.
+- `openapi.json`: this option added.
 
 ## What's new in 5.6.0
 

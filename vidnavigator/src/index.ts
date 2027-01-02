@@ -173,7 +173,7 @@ export type { FetchLike, FetchLikeResponse, FetchLikeReader } from './sse';
 export type { TaskStatus, PollableTask, PollOptions, JobOperation, SubmitOptions, RunOptions, JobInfo } from './jobs';
 
 /** SDK version (keep in sync with package.json) */
-export const SDK_VERSION = '5.6.0';
+export const SDK_VERSION = '5.7.0';
 
 /**
  * A LIVE room, and the start of a LIVE transcription or watch (TikTok or YouTube), usually answer in 1-5 s,
@@ -424,7 +424,8 @@ export type UploadFileSuccessResult = {
   status: 'success';
   file_id: string;
   file_name: string;
-  file_status: 'processing' | 'completed';
+  /** When it is `failed`, `file_info.error_message` says why. */
+  file_status: 'processing' | 'completed' | 'failed' | 'cancelled';
   message: string;
   file_info: FileInfo;
 };
@@ -835,8 +836,8 @@ function tweetStatementBody(input: string | TweetStatementInput): Record<string,
 }
 
 /**
- * A LIVE is named by exactly one of `keys`: throws before anything is sent when none is given (an
- * empty value counts as none) or when several are.
+ * A LIVE, or a file to upload, is given by exactly one of `keys`: throws before anything is sent
+ * when none is given (an empty value counts as none) or when several are.
  */
 function requireExactlyOne(payload: object | undefined, keys: readonly string[]): void {
   const given = keys.filter((key) => (payload as Record<string, unknown> | undefined)?.[key]);
@@ -1951,16 +1952,28 @@ export class VidNavigatorClient {
   }
 
   /**
-   * Upload an audio or video file. With `include_scenes: true` the picture of a video file is
+   * Upload an audio or video file: a local file (`filePath`), or the link to one (`source_url`),
+   * exactly one (checked before anything is sent). With `include_scenes: true` the picture of a video file is
    * analyzed as well, next to its transcription: follow `file_info.scenes_status` with
    * {@link VidNavigatorClient.getFile}, which returns the scenes once it is `completed`. An audio
    * file has no picture: its `scenes_status` is `failed`, with `frames_not_available`.
    *
    * With `include_speakers: true`, each segment of the transcript that `getFile` returns has a
    * `speaker` label. The choice is made at the upload, and `retryFileProcessing` keeps it.
+   *
+   * A link that clearly gives no file throws `BadRequestError` (`source_url_unavailable`,
+   * `unsupported_url`, ...). When that is only found out later, the file ends as `failed`, and its
+   * `file_info.error_message` says why; `retryFileProcessing` tries the link again.
    */
   async uploadFile(options: {
-    filePath: string;
+    /** Path of the local file. */
+    filePath?: string;
+    /**
+     * The link of a public audio or video file, in place of `filePath`. It must lead to the file
+     * itself, without a sign-in, and stay valid while the file is `processing`. For the page of a
+     * video on a platform, use `transcribe` or `watch`.
+     */
+    source_url?: string;
     wait_for_completion?: boolean;
     namespace_ids?: string[];
     /** Default false. `true` also analyzes the scenes of the file (video files only). */
@@ -1973,27 +1986,36 @@ export class VidNavigatorClient {
      */
     include_speakers?: boolean;
   }): Promise<UploadFileResult> {
-    const form = new FormData();
-    form.append('file', fs.createReadStream(options.filePath));
-    if (options.wait_for_completion) {
-      form.append('wait_for_completion', 'true');
+    requireExactlyOne(options, ['filePath', 'source_url']);
+    const { filePath, ...fields } = options;
+    let payload: FormData | typeof fields = fields; // a link goes as JSON, a file as a form
+    let headers: Record<string, string> | undefined;
+    if (filePath) {
+      const form = new FormData();
+      form.append('file', fs.createReadStream(filePath));
+      if (options.wait_for_completion) {
+        form.append('wait_for_completion', 'true');
+      }
+      if (options.namespace_ids?.length) {
+        form.append('namespace_ids', JSON.stringify(options.namespace_ids));
+      }
+      appendOptionalFormField(form, 'include_scenes', options.include_scenes);
+      appendOptionalFormField(form, 'include_speakers', options.include_speakers);
+      payload = form;
+      headers = form.getHeaders();
     }
-    if (options.namespace_ids?.length) {
-      form.append('namespace_ids', JSON.stringify(options.namespace_ids));
-    }
-    appendOptionalFormField(form, 'include_scenes', options.include_scenes);
-    appendOptionalFormField(form, 'include_speakers', options.include_speakers);
 
     try {
       const response = await this.client.post<{
-        status: 'success' | 'accepted';
         file_id: string;
         file_name: string;
-        file_status: 'processing' | 'completed';
         message: string;
         note?: string;
         data?: { file_info: FileInfoJSON };
-      }>('/upload/file', form, { headers: form.getHeaders() });
+      } & (
+        | Pick<UploadFileSuccessResult, 'status' | 'file_status'>
+        | Pick<UploadFileAcceptedResult, 'status' | 'file_status'>
+      )>('/upload/file', payload, { headers });
 
       const body = response.data;
       const fileInfo = body.data?.file_info ? FileInfo.fromJSON(body.data.file_info) : undefined;
@@ -2002,7 +2024,7 @@ export class VidNavigatorClient {
           status: 'accepted',
           file_id: body.file_id,
           file_name: body.file_name,
-          file_status: body.file_status as 'processing',
+          file_status: body.file_status,
           message: body.message,
           note: body.note,
           file_info: fileInfo,
